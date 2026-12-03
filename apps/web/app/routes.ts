@@ -50,6 +50,8 @@ export default [
   route("api/v1/packages/:scope/:slug/delete", "routes/api.v1.package-manage.ts", { id: "package-delete" }),
   route("api/v1/packages/:scope/:slug/restore", "routes/api.v1.package-manage.ts", { id: "package-restore" }),
   route("api/v1/admin/quarantine", "routes/api.v1.admin-quarantine.ts"),
+  route("api/v1/admin/assessments", "routes/api.v1.admin-assessments.ts"),
+  route("api/v1/admin/assessments/pending", "routes/api.v1.admin-assessments-pending.ts"),
   route("api/v1/publishers", "routes/api.v1.publishers.ts"),
   route("api/v1/publishers/:handle/state", "routes/api.v1.release-state.ts", { id: "publisher-state" }),
   route("api/v1/publishers/:handle/trusted-publishers", "routes/api.v1.trusted-publishers.ts", { id: "trusted-publishers" }),
