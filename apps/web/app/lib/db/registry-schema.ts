@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, uniqueIndex, index } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, uniqueIndex, index, primaryKey } from "drizzle-orm/sqlite-core";
 
 // Publishers — namespace owners that may publish packages.
 export const publishers = sqliteTable(
@@ -73,6 +73,12 @@ export const packageReleases = sqliteTable(
     status_issued_at: integer("status_issued_at", { mode: "timestamp_ms" }),
     status_key: text("status_key"), // R2 key of that signed status document
     exec_summary_json: text("exec_summary_json"), // JSON: parsed agentkit-exec.json capability summary
+    // Last signed skillx.security-attestation/v1 document and its revocation, if any.
+    attestation_sequence: integer("attestation_sequence"),
+    attestation_issued_at: integer("attestation_issued_at", { mode: "timestamp_ms" }),
+    attestation_key: text("attestation_key"),
+    attestation_revoked_at: integer("attestation_revoked_at", { mode: "timestamp_ms" }),
+    attestation_revoked_reason: text("attestation_revoked_reason"),
   },
   (table) => [
     uniqueIndex("idx_package_releases_version").on(table.package_id, table.version),
@@ -142,4 +148,23 @@ export const releaseVerificationEvidence = sqliteTable(
     index("idx_release_evidence_release").on(table.release_id),
     uniqueIndex("idx_release_evidence_probe").on(table.release_id, table.harness, table.probe_id),
   ]
+);
+
+// Security assessments, cached by immutable tree digest and engine/rubric versions (never by package).
+export const releaseAssessments = sqliteTable(
+  "release_assessments",
+  {
+    release_digest: text("release_digest").notNull(),
+    engine_kind: text("engine_kind").notNull(), // static | semantic
+    engine_id: text("engine_id").notNull(),
+    engine_version: text("engine_version").notNull(),
+    rubric_version: text("rubric_version").notNull(),
+    outcome: text("outcome").notNull(), // completed | failed | not_run
+    model_revision: text("model_revision"),
+    coverage: text("coverage").notNull(), // complete | partial | none
+    findings_json: text("findings_json").notNull(), // JSON AttestationFinding[]: rule and path, never content
+    reason_codes_json: text("reason_codes_json").notNull(),
+    created_at: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.release_digest, table.engine_kind, table.engine_version, table.rubric_version] })]
 );

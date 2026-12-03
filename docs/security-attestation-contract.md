@@ -116,6 +116,32 @@ Only public releases are attested. Private and unlisted content is never
 assessed by this pipeline. Same flag (`SKILLX_RELEASES_API`), rate limiter and
 cache headers as the status endpoint.
 
+## Registry implementation and rollout
+
+- Route: `apps/web/app/routes/api.v1.release-attestation.ts` →
+  `lib/trust/attestation-issue.ts` (lazy, monotonic, compare-and-set on
+  `package_releases.attestation_sequence`, documents in R2 under
+  `attestations/sha256/<hex>.json`, reused while current and younger than 12 h).
+- Engines: static (`lib/trust/static-assessment.ts`, engine `skillx-static`)
+  and semantic (`jev-system-one`), cached in `release_assessments` by tree
+  digest + engine version + rubric version (migration `0024`).
+- Reputation: `lib/trust/reputation-eligibility.ts`.
+- Configuration (Worker vars, all optional):
+
+| Var | Effect |
+| --- | --- |
+| `SKILLX_TRUST_ATTESTATIONS` | `1`/`true` enables the endpoint; default off (404). Kill switch: set `0` and redeploy |
+| `SKILLX_TRUST_RUBRIC_VERSION` | semantic rubric to require (default `skill-security.1`); changing it forces reassessment |
+| `SKILLX_TRUST_MIN_COMPOSITE_BP` | composite threshold in basis points; **unset = nothing is eligible** |
+| `SKILLX_TRUST_MIN_RATINGS`, `SKILLX_TRUST_MIN_INSTALLS`, `SKILLX_TRUST_MIN_PRIOR_RELEASES` | further eligibility minimums (default 0) |
+
+- Verdict rules on the registry: publisher not active, a quarantined release
+  or tree, or an admin revocation issue `revoked` (terminal); a yanked release
+  is `untrusted` with `status.release_yanked`, since a yank can be undone.
+- Publishing never waits for assessment: a release without a semantic result
+  is attested `untrusted`/`UNKNOWN` until one is recorded.
+- Apply migration 0024 to remote D1 before enabling the flag.
+
 ## Keys, revocation, offline
 
 - **Keys**: attestations are signed by the registry release signing key(s)
