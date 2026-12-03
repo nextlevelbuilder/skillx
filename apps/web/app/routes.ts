@@ -42,6 +42,7 @@ export default [
   route("api/v1/packages/:scope/:slug/releases/:version", "routes/api.v1.release-manifest.ts", { id: "release-manifest-by-version" }),
   route("api/v1/packages/:scope/:slug/releases/:version/state", "routes/api.v1.release-state.ts", { id: "release-state" }),
   route("api/v1/packages/:scope/:slug/releases/:version/status", "routes/api.v1.release-status.ts"),
+  route("api/v1/packages/:scope/:slug/releases/:version/attestation", "routes/api.v1.release-attestation.ts"),
   route("api/v1/packages/:scope/:slug/releases/:version/promote", "routes/api.v1.release-promote.ts"),
   route("api/v1/packages/:scope/:slug/releases/:version/review", "routes/api.v1.release-review.ts"),
   // Owner management: the last path segment names the action.
