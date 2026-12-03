@@ -9,6 +9,9 @@ import { releasesApiEnabled } from "~/lib/releases/release-limits";
 import { NO_STORE, failureHeaders, invalidRequest, methodNotAllowed, readJsonObject, resolveLimitedActor } from "~/lib/releases/release-state-http";
 import { attestationSettings } from "./attestation-issue";
 import { ASSESSMENT_FIELDS, MAX_PENDING, listPending, parseSemanticResult, recordSemanticResult } from "./semantic-ingest";
+import { parseRevocationReason, revokeRelease, trustMetrics } from "./trust-review";
+
+const REVOKE_FIELDS: ReadonlySet<string> = new Set(["reason"]);
 
 export type TrustEnv = Env & Partial<Record<"SKILLX_TRUST_ATTESTATIONS" | "SKILLX_TRUST_RUBRIC_VERSION" | "SKILLX_TRUST_MIN_COMPOSITE_BP" | "SKILLX_TRUST_MIN_RATINGS" | "SKILLX_TRUST_MIN_INSTALLS" | "SKILLX_TRUST_MIN_PRIOR_RELEASES", string>>;
 
@@ -39,6 +42,22 @@ export function servePending(request: Request, env: TrustEnv): Promise<Response>
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PENDING) throw invalidRequest(`limit must be an integer 1..${MAX_PENDING}`);
     const { rubricVersion } = attestationSettings(env);
     return Response.json({ rubricVersion, releases: await listPending(env.DB, rubricVersion, limit) }, { headers: NO_STORE });
+  });
+}
+
+/** `GET /api/v1/admin/trust-metrics` */
+export function serveTrustMetrics(request: Request, env: TrustEnv, now: () => Date = () => new Date()): Promise<Response> {
+  return serveTrustAdmin(request, env, async () =>
+    Response.json(await trustMetrics(env.DB, attestationSettings(env).rubricVersion, now().getTime()), { headers: NO_STORE }),
+  );
+}
+
+/** `POST /api/v1/packages/:scope/:slug/releases/:version/attestation/revoke` */
+export function serveRevokeAttestation(request: Request, env: TrustEnv, params: Record<string, string | undefined>, now: () => Date = () => new Date()): Promise<Response> {
+  return serveTrustAdmin(request, env, async () => {
+    if (request.method !== "POST") return methodNotAllowed();
+    const body = await readJsonObject(request, REVOKE_FIELDS, 4 * 1024);
+    return Response.json(await revokeRelease(env.DB, params, parseRevocationReason(body.reason), now().getTime()), { headers: NO_STORE });
   });
 }
 

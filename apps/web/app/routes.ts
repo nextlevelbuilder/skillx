@@ -52,6 +52,8 @@ export default [
   route("api/v1/admin/quarantine", "routes/api.v1.admin-quarantine.ts"),
   route("api/v1/admin/assessments", "routes/api.v1.admin-assessments.ts"),
   route("api/v1/admin/assessments/pending", "routes/api.v1.admin-assessments-pending.ts"),
+  route("api/v1/admin/trust-metrics", "routes/api.v1.admin-trust-metrics.ts"),
+  route("api/v1/packages/:scope/:slug/releases/:version/attestation/revoke", "routes/api.v1.release-attestation-revoke.ts"),
   route("api/v1/publishers", "routes/api.v1.publishers.ts"),
   route("api/v1/publishers/:handle/state", "routes/api.v1.release-state.ts", { id: "publisher-state" }),
   route("api/v1/publishers/:handle/trusted-publishers", "routes/api.v1.trusted-publishers.ts", { id: "trusted-publishers" }),
