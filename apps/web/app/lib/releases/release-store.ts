@@ -49,6 +49,8 @@ export interface NewRelease {
   sourceProvenance: ReleaseSourceProvenance | null;
   /** Capability summary of a valid agentkit-exec.json, or null when the tree has none. */
   execSummary: ExecSummary | null;
+  /** Validated `compatible` declaration from the tree (`releaseCompatibilityJson`), or null; never part of the signed manifest. */
+  compatibilityJson: string | null;
   /** AgentKit kit of a kit release (`kitOfRelease`); set on a package without one, never changed (ingest refuses another kit). */
   kit?: string | null;
   /** Signed kit binding written with the release (kit-binding-store.ts); null or absent for none. */
@@ -123,8 +125,8 @@ export async function insertRelease(db: D1Database, release: NewRelease): Promis
       .prepare(
         `INSERT INTO package_releases (id, package_id, version, channel, release_state, manifest_schema_version,
            artifact_key, artifact_digest, artifact_size, release_digest, file_count, tree_size, signed_manifest_key,
-           source_provenance, exec_summary_json, created_at, published_at, quarantined_at)
-         SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+           source_provenance, exec_summary_json, compatibility_json, created_at, published_at, quarantined_at)
+         SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
            FROM packages WHERE name = ? AND publisher_id = ? AND kind = ? AND visibility = ? AND deleted_at IS NULL`,
       )
       .bind(
@@ -142,6 +144,7 @@ export async function insertRelease(db: D1Database, release: NewRelease): Promis
         release.manifestKey,
         release.sourceProvenance === null ? null : JSON.stringify(release.sourceProvenance),
         release.execSummary === null ? null : JSON.stringify(release.execSummary),
+        release.compatibilityJson,
         release.createdAt,
         published,
         quarantined,

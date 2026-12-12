@@ -8,6 +8,7 @@ import { findSkillBySource, findSkillsByLeaf, resolveSkillBySlug } from "~/lib/d
 import { GITHUB_REPO_PATTERN } from "~/lib/skills/registration";
 import { getSession } from "~/lib/auth/session-helpers";
 import { scanContent, sanitizeContent } from "~/lib/security/content-scanner";
+import { listingCompatibilityJson } from "~/lib/compatibility/declared-compatibility";
 import { omitPayload, resolveSkillPayloadAccess } from "~/lib/catalog/protected-content";
 import {
   parseCompatibilityTarget,
@@ -99,11 +100,14 @@ export async function loader({ params, request, context }: LoaderFunctionArgs) {
       if (realContent) {
         const cleanContent = sanitizeContent(realContent);
         const scanResult = scanContent(cleanContent);
+        const compatibilityJson = listingCompatibilityJson(cleanContent);
         skill.content = cleanContent;
         skill.risk_label = scanResult.label;
+        // This response reports the declaration it just stored, not the stub's.
+        skill.compatibility_json = compatibilityJson;
         // Persist to DB so future requests are fast (fire-and-forget)
         db.update(skills)
-          .set({ content: cleanContent, risk_label: scanResult.label, updated_at: new Date() })
+          .set({ content: cleanContent, risk_label: scanResult.label, compatibility_json: compatibilityJson, updated_at: new Date() })
           .where(eq(skills.id, skill.id))
           .execute()
           .catch(() => {});

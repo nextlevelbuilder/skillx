@@ -13,7 +13,7 @@
  */
 
 import type { CompatibilitySummary } from "@skillx/contracts";
-import { DANGER_BODY_NOTICE, inlineText, isDangerListing } from "./listing-text";
+import { DANGER_BODY_NOTICE, cellText, inlineText, isDangerListing } from "./listing-text";
 
 export interface MarkdownReference {
   title: string;
@@ -69,7 +69,7 @@ function compatibilityTable(summaries: CompatibilitySummary[]): string {
       : summary.reasonCodes.length > 0
         ? summary.reasonCodes.join(", ")
         : "declared only, no probe recorded";
-    return `| ${summary.runtime} | ${summary.status} | ${summary.versions ?? "—"} | ${notes} |`;
+    return `| ${cellText(summary.runtime)} | ${summary.status} | ${summary.versions ? cellText(summary.versions) : "—"} | ${notes} |`;
   });
 
   return [

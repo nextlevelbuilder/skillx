@@ -12,6 +12,7 @@ import { skills } from "~/lib/db/schema";
 import { fetchGitHubSkill } from "~/lib/github/fetch-github-skill";
 import { indexSkill } from "~/lib/vectorize/index-skill";
 import { scanContent, sanitizeContent } from "~/lib/security/content-scanner";
+import { listingCompatibilityJson } from "~/lib/compatibility/declared-compatibility";
 
 /** Insert a listing into D1 and index it in Vectorize. `slug` carries the identity-derived slug. */
 export async function insertAndIndexSkill(
@@ -45,6 +46,8 @@ export async function insertAndIndexSkill(
     github_stars: ghSkill.github_stars,
     install_count: 0,
     risk_label: scanResult.label,
+    // Declared in the stored SKILL.md frontmatter, else NULL (unknown).
+    compatibility_json: listingCompatibilityJson(cleanContent),
     created_at: now,
     updated_at: now,
   });

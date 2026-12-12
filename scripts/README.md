@@ -12,6 +12,7 @@ Scripts for fetching, transforming, and seeding skill data into the SkillX datab
 | `seed-skills.mjs` | Seed skills to the SkillX API in batches (resumable) |
 | `seed-data.json` | Combined seed data (~133K skills) |
 | `seed-batches/` | Split batch files (1K skills each, 134 files) |
+| `backfill-compatibility.mjs` | Recompute `skills.compatibility_json` from stored SKILL.md frontmatter (dry run by default) |
 
 ## Workflow
 
@@ -138,3 +139,29 @@ ADMIN_SECRET=xxx ./scripts/run-recompute.sh 25       # larger batches (1..500)
 - One run at a time: the server holds a D1 lease (`admin_job_leases`, migration `0025`). The script sends one `X-Recompute-Run` id on every request, so the lease covers the whole script run, gaps between requests included; a second copy gets `409 recompute_in_progress` and stops. A lease whose heartbeat is older than 2 minutes is taken over, so keep `DELAY` well below that. After an interruption, re-run with `RECOMPUTE_RUN_ID=<id printed at start>` to take the lease straight back.
 - Batch size is bounded by `RECOMPUTE_BATCH_LIMIT` in `apps/web/app/lib/admin/batch-limit.ts`; the script refuses values outside it
 - `API_URL` (default `https://skillx.sh/api/admin/recompute`) and `DELAY` (seconds between batches, default 1) are overridable via env
+
+## Backfill Declared Compatibility
+
+`backfill-compatibility.mjs` recomputes `skills.compatibility_json` from each row's stored
+SKILL.md content with the same `@skillx/contracts` code the web writers use (frontmatter
+`compatible` or `compatibility`, validated; invalid or absent is NULL). It never infers
+compatibility from the body. Needs Node 22.18+ (it imports the TypeScript source through
+`lib/ts-source-hooks.mjs`) and an authenticated `wrangler` for `--remote`.
+
+```bash
+node scripts/backfill-compatibility.mjs                      # dry run, local D1
+node scripts/backfill-compatibility.mjs --remote             # dry run, remote D1 (read-only)
+node scripts/backfill-compatibility.mjs --remote --sql=compat.sql   # emit UPDATEs to apply by hand
+node scripts/backfill-compatibility.mjs --apply              # apply to local D1 only
+```
+
+- Prints `skills rows`, `declared`, `unknown` and the number of rows that would change
+- `--page=N` rows per read (default 200); only rows whose content mentions `compatib`, or that
+  already hold a value, are read
+- Before emitting or applying SQL it writes each changed row's previous value to
+  `--backup=<path>` (default `.compatibility-backfill-<time>.json`, git-ignored)
+- `--apply` refuses `--remote`: back up D1 and apply the SQL by hand, following
+  [Backfill declared compatibility](../docs/deployment-guide.md#backfill-declared-compatibility)
+- Each emitted UPDATE is a compare-and-set on the previous value (`AND compatibility_json IS …`), so
+  a row changed after the dry run is left alone and reappears as a change in the next dry run
+- Idempotent: a second run reports `changes: 0`; `updated_at` is never touched
