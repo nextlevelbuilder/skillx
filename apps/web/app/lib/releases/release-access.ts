@@ -55,8 +55,8 @@ export interface ReleaseRowAccess extends ReadableRelease {
   entitled: boolean;
   /** The viewer owns the package's publisher. */
   owned: boolean;
-  /** An `@agentkit/*` kit package (`packages.kit` set). */
-  kitPackage: boolean;
+  /** The kit of an `@agentkit/*` kit package (`packages.kit`); null for any other package. */
+  kitPackage: string | null;
   /** Some release of this tree, in any package, is quarantined. */
   treeQuarantined: boolean;
 }
@@ -111,7 +111,7 @@ const RELEASE_SELECT = `
          (EXISTS (SELECT 1 FROM entitlements e
                   WHERE e.subject_id = ? AND e.package_id = p.id AND e.revoked_at IS NULL
                     AND (e.release_id IS NULL OR e.release_id = r.id)) OR ${kitEntitled("?")} OR ${leaseEntitled("?")}) AS entitled,
-         ${OWNED} AS owned, ${isKitPackage()} AS kit_package,
+         ${OWNED} AS owned, CASE WHEN ${isKitPackage()} THEN p.kit END AS kit_package,
          EXISTS (SELECT 1 FROM package_releases q
                   WHERE q.release_digest = r.release_digest AND q.release_state = 'quarantined') AS tree_quarantined
     FROM package_releases r
@@ -136,7 +136,7 @@ interface ReleaseRowRaw {
   publisher_state: string;
   entitled: number;
   owned: number;
-  kit_package: number;
+  kit_package: string | null;
   tree_quarantined: number;
 }
 
@@ -157,7 +157,7 @@ function toRelease(row: ReleaseRowRaw): ReleaseRowAccess {
     publisherState: row.publisher_state,
     entitled: Number(row.entitled) === 1,
     owned: Number(row.owned) === 1,
-    kitPackage: Number(row.kit_package) === 1,
+    kitPackage: row.kit_package ?? null,
     treeQuarantined: Number(row.tree_quarantined) === 1,
   };
 }
@@ -199,13 +199,13 @@ function quarantined() {
 
 /**
  * The refusal of rows the viewer may not read: 404, as for an unknown
- * release, except that a lease holder asking for an `@agentkit/*` kit release
- * its lease does not cover is told so (403 `entitlement_required`); kit
- * package names are public knowledge (the AgentKit kit catalog), so this
- * reveals no private package.
+ * release, except that a lease naming the kit of an `@agentkit/*` kit package
+ * but not a kit release digest that release is bound to is told so (403
+ * `entitlement_required`). A lease that names no such kit gets the plain 404,
+ * so a lease never confirms that a package exists beyond the kits it names.
  */
 function unreadable(rows: readonly ReleaseRowAccess[], lease: LeaseGrant) {
-  if (lease === null || !rows.some((row) => row.kitPackage)) return notFound();
+  if (lease === null || !rows.some((row) => row.kitPackage !== null && lease.some((p) => p.id === row.kitPackage))) return notFound();
   return entitlementRequired(
     "the AgentKit lease does not name a kit release this release is bound to; request a lease for the kit and kit release digest listed in its kit binding",
   );

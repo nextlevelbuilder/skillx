@@ -112,10 +112,15 @@ describe("a refused lease answers 403 entitlement_required", () => {
     await expectRefused(await manifest("advise", await t.lease({ iss: "https://evil.test" })));
   });
 
-  it("when it names another digest or kit, or the release has no binding", async () => {
+  it("when it names the package's kit but another digest, or the release has no binding", async () => {
     await expectRefused(await manifest("advise", await t.lease({ packages: [{ id: "engineer", digest: `sha256:${"9".repeat(64)}` }] })));
-    await expectRefused(await manifest("advise", await t.lease({ packages: [{ id: "marketing", digest: KD1 }] })));
     await expectRefused(await manifest("unbound", await t.lease()));
+  });
+
+  it("but a lease that does not name the package's kit gets the plain 404", async () => {
+    const res = await manifest("advise", await t.lease({ packages: [{ id: "marketing", digest: KD1 }] }));
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("not_found");
   });
 });
 

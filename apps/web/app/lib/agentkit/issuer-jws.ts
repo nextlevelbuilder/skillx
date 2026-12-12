@@ -108,6 +108,8 @@ export async function verifyIssuerJws(
   const header = decodeJson(headerPart);
   const typ = typeof header.typ === "string" ? header.typ.toLowerCase() : "";
   if (header.alg !== "ES256" || !acceptTyp(typ) || typeof header.kid !== "string") throw new InvalidJwsError("unsupported token type");
+  // RFC 7515 4.1.11: no critical extension is understood here, so any `crit` is refused.
+  if (header.crit !== undefined) throw new InvalidJwsError("unsupported critical header");
   const key = await keyFor(issuer, header.kid, fetcher);
   if (key === undefined) throw new InvalidJwsError("unknown signing key");
   const signed = new TextEncoder().encode(`${headerPart}.${payloadPart}`);

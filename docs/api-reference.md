@@ -84,26 +84,30 @@ Authorization: AgentKit-Lease <lease jws>
 The lease goes in `Authorization` because it is the request's credential:
 responses already vary on `Authorization`, shared caches do not store
 `Authorization` requests, and proxies and logs treat the header as secret. A
-request carries either a lease or a SkillX credential, never both.
+lease takes the `Authorization` header, so a lease request carries no API key
+or bearer token; a session cookie sent along with a lease is ignored, and the
+request is served as the lease alone.
 
 SkillX verifies the lease locally against `<AGENTKIT_ISSUER>/.well-known/jwks.json`
 (the same JWKS as access tokens): `alg` ES256, `typ` `agentkit-lease+jwt` (so
 neither an access token is a lease nor a lease an access token), `kid`, the
 signature, `iss`, `aud` equal to one of `SKILLX_LEASE_AUDIENCES` (exact match),
-`exp`, `iat` and `nbf` with a 30 s skew, `exp - iat` at most 24 h, a non-empty
-`sub` and `jti`, and 1 to 16 `packages` of `{id: <kit>, digest: sha256:<hex>}`.
+`exp`, `iat` and `nbf` with a 30 s skew, `exp - iat` at most 24 h, an age of
+at most 15 minutes since `iat` (see revocation below), a non-empty `sub` and
+`jti`, no `crit` header, and 1 to 16 `packages` of
+`{id: <kit>, digest: sha256:<hex>}`.
 
 A valid lease reads an `@agentkit/*` kit release exactly when the release's
 [kit binding](#kit-bindings-skillxkit-bindingv1) lists one of its `{id,
 digest}` pairs, on: release manifests by version or digest, release status,
 files, artifacts, and signed download URLs (a URL minted under a lease
-carries the lease's packages instead of a viewer and expires no later than
-the lease). Everything else a lease reads as anonymous: public and unlisted
+carries the lease's packages instead of a viewer, expires no later than
+`min(exp, iat + 15 min)`, and stops working when leases are switched off). Everything else a lease reads as anonymous: public and unlisted
 releases as always, nothing private. Listings (`GET .../releases`) and the
 library are not lease-readable; find releases through the bindings endpoint.
 The lease never acts as a SkillX account and needs no link. Every answer read
 with a lease is `Cache-Control: private, no-store`; requests are rate-limited
-per lease subject.
+per client IP before the lease is verified, then per lease subject.
 
 `GET /api/v1/agentkit/kit-releases/:kit/:digest/bindings` (lease required,
 naming exactly that `kit` + `digest`) answers `{kit, kitReleaseDigest,
@@ -115,18 +119,22 @@ with `verifyKitBinding` against the manifest you then read by
 
 | Status | Code | Meaning |
 |--------|------|---------|
-| `403` | `entitlement_required` | The lease is invalid (signature, type, algorithm, issuer, audience, expiry, lifetime or package list; the message says which), or it does not name a kit release the requested `@agentkit/*` release is bound to (also a release without a binding). Request a lease for the kit and digest its binding lists |
-| `404` | `not_found` | A private release that is not an `@agentkit/*` kit package (existence is never revealed); the bindings endpoint while leases are off |
+| `403` | `entitlement_required` | The lease is invalid (signature, type, algorithm, `crit`, issuer, audience, expiry, age over 15 minutes, lifetime or package list; the message says which), or it names the kit of the requested `@agentkit/*` release but not a kit release digest that release is bound to (also a release without a binding). Request a lease for the kit and digest its binding lists |
+| `404` | `not_found` | A private release whose kit the lease does not name, or that is not an `@agentkit/*` kit package (existence is never revealed); the bindings endpoint while leases are off |
+| `429` | `rate_limited` | Over the read limit (per client IP before verification, then per lease subject); retry after `Retry-After` |
 | `401` | `invalid_api_key` | Leases are off (`SKILLX_AGENTKIT_LEASES` not `1`/`true`, or no `SKILLX_LEASE_AUDIENCES`): the scheme is an unknown credential, as before |
 | `503` | `agentkit_unavailable` | The JWKS cannot be read |
 
-Revocation: SkillX enforces the lease's signature, audience and `exp` on
-every request; it does not read the revocation list, which agentkit.best
+Revocation: SkillX does not read the revocation list, which agentkit.best
 lists only to the gateway's own client (`GET /api/agentkit/leases/revoked`,
 audience-scoped). The gateway owns revocation: it polls that list and must
-stop presenting a lease once listed. A lease that leaks from the gateway stays
-usable at SkillX until its `exp`, so gateways should request short leases
-(`ttlSeconds`, 60 s to 24 h) for SkillX reads. The existing link entitlement
+stop presenting a lease once listed. To bound what a leaked or revoked lease
+can still read, SkillX honours a lease for at most 15 minutes after its `iat`
+(and never past `exp`), whatever `ttlSeconds` it was issued with. A gateway
+that holds a longer lease requests a fresh one at least every 15 minutes for
+SkillX reads, so a leaked lease, or one whose entitlement agentkit.best no
+longer grants, stops reading at SkillX within 15 minutes. Switching `SKILLX_AGENTKIT_LEASES`
+off stops every lease read and every lease-minted download URL at once. The existing link entitlement
 (`agentkit_kits`) is unchanged.
 
 ---

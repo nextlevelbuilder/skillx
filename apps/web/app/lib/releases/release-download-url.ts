@@ -29,6 +29,7 @@ import { checkReleaseRateLimit, rateLimitCaller } from "./release-rate-limit";
 import { artifactResponse, resolveDigestTarget, serveReleaseRead } from "./release-read";
 import type { ReadContext } from "./release-read";
 import { signToken, tokenSecret, verifyToken } from "./release-tokens";
+import { leasesEnabled } from "~/lib/agentkit/entitlement-lease";
 import type { LeasePackage } from "~/lib/agentkit/entitlement-lease";
 
 export const DOWNLOAD_URL_TTL_MS = 5 * 60_000;
@@ -117,6 +118,8 @@ export async function serveDownloadRedeem(request: Request, env: Env, params: Pa
     if (target === null) throw notFound();
     // A URL minted with an API key dies with the key: revocation answers like an unknown release.
     if (target.keyId !== null && !(await keyStillValid(env.DB, target.keyId, target.userId!))) throw notFound();
+    // A URL minted under a lease dies when leases are switched off (the kill switch).
+    if (target.lease !== null && !leasesEnabled(env)) throw notFound();
     const release = await resolveReleaseByDigest(env.DB, target.digest, target.userId, target.version, target.identity, target.lease);
     return await artifactResponse({ db: env.DB, bucket: env.R2, userId: target.userId, request }, release, "no-store");
   } catch (error) {

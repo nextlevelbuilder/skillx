@@ -20,7 +20,7 @@ import { validatePath } from "@skillx/skill-tree";
 import { grantsLibraryRead } from "~/lib/auth/api-key-scopes";
 import { resolveRequestCredential } from "~/lib/auth/scoped-viewer";
 import type { VerifiedLease } from "~/lib/agentkit/entitlement-lease";
-import { resolveLeaseViewer } from "./lease-viewer";
+import { LeaseRateLimited, enforceReadLimit, rateLimited, resolveLeaseViewer } from "./lease-viewer";
 import { blobKey } from "./r2-create-only";
 import {
   listPackageReleases,
@@ -34,7 +34,7 @@ import {
 import type { ReadableRelease } from "./release-access";
 import { ReleaseHttpError, errorResponse, notFoundResponse, releaseError } from "./release-http";
 import { MAX_RELEASE_UPLOAD_BYTES, RELEASE_SERVER_TREE_LIMITS, releasesApiEnabled } from "./release-limits";
-import { checkReleaseRateLimit, rateLimitCaller } from "./release-rate-limit";
+import { rateLimitCaller } from "./release-rate-limit";
 
 /** Largest stored manifest the API serves or parses (1,000 files fit in well under 1 MiB). */
 export const MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
@@ -77,18 +77,13 @@ export async function serveReleaseRead(
     const lease = await resolveLeaseViewer(request, env);
     const { userId, keyId } = lease !== null ? { userId: null, keyId: null } : await resolveRequestCredential(request, env, grantsLibraryRead);
     const caller = lease !== null ? `lease:${lease.subject}`.slice(0, 128) : rateLimitCaller(request, userId);
-    const decision = await checkReleaseRateLimit(env.RELEASE_READ_LIMITER, caller);
-    if (!decision.allowed) {
-      return errorResponse(
-        releaseError(429, "rate_limited", `too many requests; retry after ${decision.retryAfterSeconds} seconds`),
-        { "Retry-After": String(decision.retryAfterSeconds) },
-      );
-    }
+    await enforceReadLimit(env.RELEASE_READ_LIMITER, caller);
     const response = await handler({ db: env.DB, bucket: env.R2, userId, keyId, lease, request });
     // Bytes read under a lease belong to that lease holder alone: never stored by any cache.
     if (lease !== null) response.headers.set("Cache-Control", "private, no-store");
     return response;
   } catch (error) {
+    if (error instanceof LeaseRateLimited) return rateLimited(error);
     if (error instanceof ReleaseHttpError) {
       return errorResponse(error, error.status === 401 ? { "WWW-Authenticate": bearerChallenge(env) } : {});
     }

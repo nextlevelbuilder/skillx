@@ -11,12 +11,12 @@
  * release manifest. Answers are `private, no-store`.
  */
 import { RELEASE_DIGEST_PATTERN, AGENTKIT_KIT_ID_PATTERN } from "@skillx/contracts";
-import { entitlementRequired, leaseFromHeader, leasesEnabled, verifyEntitlementLease } from "~/lib/agentkit/entitlement-lease";
+import { entitlementRequired, leaseFromHeader, leasesEnabled } from "~/lib/agentkit/entitlement-lease";
 import type { LeaseEnv } from "~/lib/agentkit/entitlement-lease";
 import { listBindings } from "./kit-binding-store";
 import { ReleaseHttpError, errorResponse, notFoundResponse, releaseError } from "./release-http";
 import { releasesApiEnabled } from "./release-limits";
-import { checkReleaseRateLimit } from "./release-rate-limit";
+import { LeaseRateLimited, enforceReadLimit, rateLimited, verifyLeaseToken } from "./lease-viewer";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -29,19 +29,15 @@ export async function serveKitBindings(request: Request, env: Env & LeaseEnv, pa
     if (!RELEASE_DIGEST_PATTERN.test(digest)) throw releaseError(400, "invalid_digest", "kit release digest must be sha256:<64 lowercase hex>");
     const token = leaseFromHeader(request.headers.get("Authorization"));
     if (token === null) throw entitlementRequired("send Authorization: AgentKit-Lease <lease> with a lease from agentkit.best that names this kit release");
-    const lease = await verifyEntitlementLease(env, token, fetcher);
+    const lease = await verifyLeaseToken(request, env, token, fetcher);
     if (!lease.packages.some((p) => p.id === kit && p.digest === digest)) {
       throw entitlementRequired(`the AgentKit lease does not name ${kit} ${digest}; request a lease for this kit release`);
     }
-    const decision = await checkReleaseRateLimit(env.RELEASE_READ_LIMITER, `lease:${lease.subject}`.slice(0, 128));
-    if (!decision.allowed) {
-      return errorResponse(releaseError(429, "rate_limited", `too many requests; retry after ${decision.retryAfterSeconds} seconds`), {
-        "Retry-After": String(decision.retryAfterSeconds),
-      });
-    }
+    await enforceReadLimit(env.RELEASE_READ_LIMITER, `lease:${lease.subject}`.slice(0, 128));
     const bindings = await listBindings(env.DB, kit, digest);
     return Response.json({ kit, kitReleaseDigest: digest, bindings }, { headers: NO_STORE });
   } catch (error) {
+    if (error instanceof LeaseRateLimited) return rateLimited(error);
     if (error instanceof ReleaseHttpError) return errorResponse(error);
     console.error("kit bindings read failed:", error instanceof Error ? error.message : String(error));
     return errorResponse(releaseError(500, "release.internal_error", "kit bindings read failed"));

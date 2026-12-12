@@ -16,7 +16,11 @@
  * `SKILLX_LEASE_AUDIENCES` names at least one gateway resource; off, the
  * header is an unknown `Authorization` scheme (401 `invalid_api_key`), as
  * before. Revocation is the gateway's job (it polls the agentkit.best
- * revocation list, which only it may read); SkillX enforces `exp`.
+ * revocation list, which only it may read). SkillX cannot see that list, so it
+ * bounds what a revoked lease can still read: a lease is accepted only for
+ * LEASE_MAX_AGE_SECONDS after its `iat` (and never past `exp`), so a gateway
+ * re-requests a lease at least every 15 minutes and a revocation takes effect
+ * at SkillX within that window.
  */
 import { releaseError } from "~/lib/releases/release-http";
 import type { ReleaseHttpError } from "~/lib/releases/release-http";
@@ -41,7 +45,7 @@ export interface VerifiedLease {
   subject: string;
   leaseId: string;
   audience: string;
-  /** Expiry in seconds since the epoch. */
+  /** When SkillX stops honouring the lease: min(`exp`, `iat` + 15 min), in seconds since the epoch. */
   expiresAt: number;
   packages: LeasePackage[];
 }
@@ -52,6 +56,8 @@ export const LEASE_TYPE = "agentkit-lease+jwt";
 export const LEASE_SKEW_SECONDS = 30;
 /** The issuer's hard ceiling on a lease lifetime; a longer one is refused. */
 export const LEASE_MAX_LIFETIME_SECONDS = 24 * 60 * 60;
+/** How long after `iat` SkillX still honours a lease, bounding revocation lag. */
+export const LEASE_MAX_AGE_SECONDS = 15 * 60;
 const MAX_LEASE_PACKAGES = 16;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 
@@ -90,7 +96,7 @@ function parsePackages(value: unknown): LeasePackage[] | null {
  * Verifies a lease: signature and `kid` against the AS JWKS, `alg` ES256,
  * `typ` `agentkit-lease+jwt`, `iss`, `aud` equal to a configured gateway
  * resource, `exp`/`nbf`/`iat` with a 30 s skew, a lifetime of at most 24 h,
- * `sub`, `jti` and the package list. A refused lease throws 403
+ * an age of at most 15 min since `iat`, `sub`, `jti` and the package list. A refused lease throws 403
  * `entitlement_required`; an unreachable JWKS throws 503 `agentkit_unavailable`.
  */
 export async function verifyEntitlementLease(env: LeaseEnv, token: string, fetcher: typeof fetch = fetch, now = Math.floor(Date.now() / 1000)): Promise<VerifiedLease> {
@@ -111,8 +117,9 @@ export async function verifyEntitlementLease(env: LeaseEnv, token: string, fetch
     if (start !== undefined && (typeof start !== "number" || start - LEASE_SKEW_SECONDS > now)) throw refuse("not yet valid");
   }
   if (typeof iat !== "number" || exp - iat > LEASE_MAX_LIFETIME_SECONDS) throw refuse("lifetime over 24 hours");
+  if (iat + LEASE_MAX_AGE_SECONDS + LEASE_SKEW_SECONDS <= now) throw refuse("issued more than 15 minutes ago");
   if (typeof sub !== "string" || sub === "" || typeof jti !== "string" || jti === "") throw refuse("no subject or lease id");
   const packages = parsePackages(claims.packages);
   if (packages === null) throw refuse("malformed package list");
-  return { subject: sub, leaseId: jti, audience: aud, expiresAt: exp, packages };
+  return { subject: sub, leaseId: jti, audience: aud, expiresAt: Math.min(exp, iat + LEASE_MAX_AGE_SECONDS), packages };
 }
