@@ -135,7 +135,7 @@ async function publishOnce(request: Request, params: { scope?: string; slug?: st
   const now = deps.now?.() ?? new Date();
   const header = request.headers.get(RELEASE_METADATA_HEADER);
   const name = parseReleaseName(params.scope, params.slug, requestedProvider(header));
-  const auth = await authorizeReleasePublisher(deps.db, request, name.handle, { tokenSecret: deps.tokenSecret, now });
+  const auth = await authorizeReleasePublisher(deps.db, request, name.handle, { tokenSecret: deps.tokenSecret, now, agentKit: deps.agentKit });
   const metadata = parseReleaseMetadata(header);
   const body = await readUploadBody(request, MAX_RELEASE_UPLOAD_BYTES);
   const fingerprint = await requestFingerprint(name.identity, metadata, body);

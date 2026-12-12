@@ -7,20 +7,23 @@
  *
  * 404 `not_found` while `SKILLX_RELEASES_API` is off; the kit routes also
  * need `SKILLX_PERSONAL_KITS_API` (else 404 `kit.api_disabled`). The actor is
- * resolved exactly as by the release state API (`resolveLimitedActor`): a
+ * resolved exactly as by the release state API (`resolveOwnerActor`): a
  * cookie-session request from another origin is `403 cross_origin` first,
- * then the admin secret, an unscoped key or the session; every scoped key is
- * refused (401), so a leaked CI or kit key cannot delete or publish widely.
+ * then the admin secret, an unscoped key, the session, or a linked AgentKit
+ * token holding `owner:manage:@handle` for the subject's handle (another
+ * handle: `403 auth.scope_missing`). Every scoped API key is refused (401), so
+ * a leaked CI or kit key cannot delete or publish widely. A token is never
+ * interactive, so it cannot widen visibility.
  * Writes count against `RELEASE_WRITE_LIMITER` before the body is read.
  * Bodies are `application/json` (a cross-origin page cannot send that without
  * a preflight these routes never grant). Every answer is `no-store`.
  */
 import { isPackageVisibility, PACKAGE_VISIBILITIES } from "@skillx/contracts";
-import { kitApiDisabledResponse, parseKitName, personalKitsApiEnabled } from "~/lib/personal-kits/kit-http";
-import { parsePackageIdentity } from "~/lib/releases/release-access";
+import { handleOfKit, kitApiDisabledResponse, parseKitName, personalKitsApiEnabled } from "~/lib/personal-kits/kit-http";
+import { handleOfPackage, parsePackageIdentity } from "~/lib/releases/release-access";
 import { ReleaseHttpError, errorResponse, notFoundResponse, releaseError } from "~/lib/releases/release-http";
 import { releasesApiEnabled } from "~/lib/releases/release-limits";
-import { NO_STORE, failureHeaders, invalidRequest, methodNotAllowed, readJsonObject, resolveLimitedActor } from "~/lib/releases/release-state-http";
+import { NO_STORE, failureHeaders, invalidRequest, methodNotAllowed, readJsonObject, resolveOwnerActor } from "~/lib/releases/release-state-http";
 import { deleteKit, restoreKit } from "./kit-management";
 import { changePackageVisibility, deletePackage, restorePackage } from "./package-management";
 
@@ -62,7 +65,7 @@ export async function servePackageAction(request: Request, env: Env, params: Par
   if (request.method !== "POST") return methodNotAllowed();
   return run(async () => {
     const identity = parsePackageIdentity(params.scope, params.slug);
-    const actor = await resolveLimitedActor(request, env);
+    const actor = await resolveOwnerActor(request, env, handleOfPackage(identity));
     if (action === "visibility") {
       const body = await readVisibilityBody(request);
       return changePackageVisibility(env.DB, identity, { ...body, interactive: isInteractive(request), actor, now: now() });
@@ -79,7 +82,7 @@ export async function serveKitAction(request: Request, env: Env, params: Params,
   if (request.method !== "POST") return methodNotAllowed();
   return run(async () => {
     const kit = parseKitName(params.scope, params.name);
-    const actor = await resolveLimitedActor(request, env);
+    const actor = await resolveOwnerActor(request, env, handleOfKit(kit));
     await readJsonObject(request, NO_FIELDS);
     return action === "delete" ? deleteKit(env.DB, kit, actor, now()) : restoreKit(env.DB, kit, actor, now());
   });

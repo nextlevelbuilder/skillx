@@ -10,7 +10,8 @@
  *
  * Who may move what:
  * - a publisher credential of the package handle (scoped
- *   `releases:publish:@handle` key or OIDC publish token): promotions only
+ *   `releases:publish:@handle` key, OIDC publish token, or a linked AgentKit
+ *   access token holding that scope): promotions only
  *   (alpha -> beta -> stable), so a CI key cannot demote a stable release;
  * - the package owner (session or account API key) and the admin
  *   (`X-Admin-Secret`): any move.
@@ -26,6 +27,8 @@
  */
 import { RELEASE_CHANNELS, isOpenPackageVisibility } from "@skillx/contracts";
 import type { ReleaseChannel } from "@skillx/contracts";
+import { looksLikeJwt } from "~/lib/agentkit/access-token";
+import { agentKitResolver } from "~/lib/agentkit/bearer-credential";
 import { hashScopedApiKey } from "~/lib/auth/api-key-utils";
 import { notFound, parsePackageIdentity, parseReleaseVersion } from "./release-access";
 import { authorizeReleasePublisher } from "./release-auth";
@@ -56,19 +59,20 @@ interface Subject {
   publisher_state: string;
 }
 
-/** A bearer `sxo_` token, or an `sx_` key stored under the scoped hash. */
-async function isPublisherCredential(db: D1Database, request: Request): Promise<boolean> {
+/** A bearer `sxo_` token, an AgentKit access token (flag on), or an `sx_` key stored under the scoped hash. */
+async function isPublisherCredential(db: D1Database, request: Request, agentKit: boolean): Promise<boolean> {
   const header = request.headers.get("Authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-  if (token.startsWith("sxo_")) return true;
+  if (token.startsWith("sxo_") || (agentKit && looksLikeJwt(token))) return true;
   if (!/^sx_[0-9a-f]{64}$/.test(token)) return false;
   const row = await db.prepare("SELECT 1 AS found FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL").bind(await hashScopedApiKey(token)).first();
   return row !== null;
 }
 
 async function resolvePromoteActor(request: Request, env: Env, handle: string, now: Date): Promise<TransitionActor> {
-  if (request.headers.get("X-Admin-Secret") === null && (await isPublisherCredential(env.DB, request))) {
-    const auth = await authorizeReleasePublisher(env.DB, request, handle, { tokenSecret: tokenSecret(env), now });
+  const agentKit = agentKitResolver(env);
+  if (request.headers.get("X-Admin-Secret") === null && (await isPublisherCredential(env.DB, request, agentKit !== null))) {
+    const auth = await authorizeReleasePublisher(env.DB, request, handle, { tokenSecret: tokenSecret(env), now, agentKit });
     await enforceWriteLimit(env, rateLimitCaller(request, `key:${auth.apiKeyId}`), true);
     return { kind: "publisher_key", id: auth.apiKeyId };
   }

@@ -95,7 +95,18 @@ describe("AgentKit access token as a SkillX credential", () => {
     await link("user-a");
     const credential = await resolveRequestCredential(bearer(await as.sign()), env(), grantsAnyKitRead);
     // `gone` is suspended, so it grants nothing.
-    expect(credential).toEqual({ userId: "user-a", keyId: null, scopes: ["library:read", "kits:write:@alpha"] });
+    expect(credential).toEqual({
+      userId: "user-a",
+      keyId: null,
+      scopes: ["library:read", "kits:write:@alpha", "releases:publish:@alpha", "owner:manage:@alpha"],
+    });
+  });
+
+  it("never grants release publishing or owner management under the @agentkit publisher", async () => {
+    ctx.d1.raw.exec("INSERT INTO publishers (id, handle, display_name, owner_user_id, created_at, state) VALUES ('p3', 'agentkit', 'AgentKit', 'user-a', 1, 'active')");
+    await link("user-a");
+    const credential = await resolveRequestCredential(bearer(await as.sign({ scope: "skillx-kits:write" })), env(), grantsAnyKitRead);
+    expect(credential.scopes).toEqual(["kits:write:@agentkit", "kits:write:@alpha", "releases:publish:@alpha", "owner:manage:@alpha"]);
   });
 
   it("maps a read-only grant to library:read only", async () => {

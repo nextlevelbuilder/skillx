@@ -8,8 +8,9 @@
  * `SKILLX_RELEASES_API` is off. The actor is the admin when `X-Admin-Secret`
  * matches the `ADMIN_SECRET` secret (a present but wrong secret is 401, never
  * a fall back), else the viewer of the read API: an unscoped account API key
- * or the web session. Scoped `releases:publish:@handle` keys are publish-only
- * credentials and are refused here (401), so a leaked CI key cannot yank.
+ * or the web session. Every scoped key is refused (401), so a leaked CI key
+ * cannot yank; the one scoped credential accepted is a linked AgentKit token
+ * holding `owner:manage:@handle` for the package (`resolveOwnerActor`).
  * Writes have their own limiter, `RELEASE_WRITE_LIMITER`: a request carrying
  * `X-Admin-Secret` is first counted by client IP, so secret guessing is
  * throttled, and every actor is then counted before the body is read and
@@ -22,13 +23,14 @@
 import { bearerChallenge } from "~/lib/agentkit/agentkit-config";
 import type { AgentKitEnv } from "~/lib/agentkit/agentkit-config";
 import { RELEASE_STATES, RELEASE_STATUS_REASON_MAX_BYTES, isReleaseState } from "@skillx/contracts";
-import { parsePackageIdentity, parseReleaseVersion } from "./release-access";
+import { handleOfPackage, parsePackageIdentity, parseReleaseVersion } from "./release-access";
 import { ReleaseHttpError, errorResponse, notFoundResponse, releaseError } from "./release-http";
 import { releasesApiEnabled } from "./release-limits";
 import { RELEASE_WRITE_RATE_WINDOW_SECONDS, checkReleaseRateLimit, rateLimitCaller } from "./release-rate-limit";
-import { resolveRequestCredential } from "~/lib/auth/scoped-viewer";
-import type { ScopeFilter } from "~/lib/auth/scoped-viewer";
+import { requireScope, resolveRequestCredential, type ScopeFilter } from "~/lib/auth/scoped-viewer";
+import { grantsAnyOwnerManage, ownerManageScope } from "~/lib/auth/api-key-scopes";
 import { invalidRequest, readJsonObject } from "./release-json-body";
+import { adminSecretMatches } from "./admin-secret";
 import { crossOriginRefusal } from "~/lib/auth/same-origin";
 import { PUBLISHER_STATES, transitionPublisher, transitionRelease } from "./release-transitions";
 import type { PublisherState, TransitionActor } from "./release-transitions";
@@ -46,19 +48,6 @@ export const BARE_PUBLISHER_HANDLE = new RegExp(`^${HANDLE_SOURCE}$`);
 const FORBIDDEN_REASON = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u;
 export const NO_STORE = { "Cache-Control": "no-store" };
 export { MAX_STATE_BODY_BYTES, invalidRequest, readJsonObject } from "./release-json-body";
-
-async function sha256(text: string): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-}
-
-/** Compares fixed-length hashes in constant time; an unset secret never matches. */
-async function adminSecretMatches(presented: string, expected: string | undefined): Promise<boolean> {
-  if (expected === undefined || expected === "") return false;
-  const [a, b] = await Promise.all([sha256(presented), sha256(expected)]);
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!;
-  return diff === 0;
-}
 
 export type RequestActor = Exclude<TransitionActor, { kind: "publisher_key" }>;
 
@@ -82,10 +71,6 @@ export async function resolveScopedActor(request: Request, env: ReleaseStateEnv,
   const { userId, scopes } = await resolveRequestCredential(request, env, accepts);
   if (userId === null) throw releaseError(401, "auth.required", "sign in, or send Authorization: Bearer <account API key>");
   return { actor: { kind: "user", id: userId }, scopes };
-}
-
-export async function resolveActor(request: Request, env: ReleaseStateEnv): Promise<RequestActor> {
-  return (await resolveScopedActor(request, env)).actor;
 }
 
 /** An optional audit reason: 1 to 512 UTF-8 bytes without control, format or separator characters. */
@@ -169,6 +154,16 @@ export async function resolveLimitedActor(request: Request, env: ReleaseStateEnv
   return (await resolveLimitedScopedActor(request, env)).actor;
 }
 
+/**
+ * `resolveLimitedActor` for an owner action under publisher `handle`: also accepts a linked
+ * AgentKit token holding `owner:manage:@handle` (another handle: 403 `auth.scope_missing`).
+ */
+export async function resolveOwnerActor(request: Request, env: ReleaseStateEnv, handle: string): Promise<RequestActor> {
+  const { actor, scopes } = await resolveLimitedScopedActor(request, env, grantsAnyOwnerManage);
+  if (scopes !== null) requireScope({ scopes }, [ownerManageScope(handle)]);
+  return actor;
+}
+
 /** `Retry-After` for a 429, `WWW-Authenticate` for a 401 (with RFC 9728 metadata where `env` accepts AgentKit tokens). */
 export function failureHeaders(error: ReleaseHttpError, env?: AgentKitEnv): Record<string, string> {
   if (error instanceof RateLimitedError) return { "Retry-After": String(error.retryAfterSeconds) };
@@ -189,7 +184,7 @@ export async function serveStateChange(request: Request, env: ReleaseStateEnv, p
     }
     const identity = parsePackageIdentity(params.scope, params.slug);
     const version = parseReleaseVersion(params.version);
-    const actor = await resolveLimitedActor(request, env);
+    const actor = await resolveOwnerActor(request, env, handleOfPackage(identity));
     const change = await readStateChange(request, isReleaseState, RELEASE_STATES);
     return ok(await transitionRelease(env.DB, identity, version, { ...change, actor, now: now() }));
   } catch (error) {

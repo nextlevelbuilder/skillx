@@ -11,6 +11,7 @@
  */
 import { ReleaseManifestError } from "@skillx/contracts";
 import type { PackageVisibility, ReleaseProvenance } from "@skillx/contracts";
+import type { AgentKitResolver } from "~/lib/agentkit/bearer-credential";
 import { authorizeReleasePublisher, type AuthorizedPublisher } from "./release-auth";
 import { checkExecManifest } from "./release-exec";
 import { ReleaseHttpError, errorResponse, releaseError } from "./release-http";
@@ -34,6 +35,8 @@ export interface IngestDeps {
   subrequestBudget?: number;
   /** `SKILLX_TOKEN_SECRET`; enables OIDC publish tokens (`sxo_...`). */
   tokenSecret?: string | null;
+  /** Resolves linked AgentKit access tokens (`agentKitResolver(env)`); null or absent refuses them. */
+  agentKit?: AgentKitResolver | null;
 }
 
 /** What the idempotent route already read and authorized, so ingest neither buffers the body nor authenticates twice. */
@@ -95,7 +98,7 @@ async function existingOutcome(
 async function ingest(request: Request, params: Params, deps: IngestDeps, prepared?: PreparedUpload): Promise<Response> {
   const header = request.headers.get(RELEASE_METADATA_HEADER);
   const name = parseReleaseName(params.scope, params.slug, requestedProvider(header));
-  const auth = prepared?.auth ?? (await authorizeReleasePublisher(deps.db, request, name.handle, { tokenSecret: deps.tokenSecret, now: deps.now?.() }));
+  const auth = prepared?.auth ?? (await authorizeReleasePublisher(deps.db, request, name.handle, { tokenSecret: deps.tokenSecret, now: deps.now?.(), agentKit: deps.agentKit }));
   const signer = await deps.loadSigner();
   const metadata = parseReleaseMetadata(header);
   const pkg = await findPackage(deps.db, name.identity);

@@ -5,12 +5,15 @@
  * the AS scopes, so every route keeps its scoped-key rules:
  *
  * - `skillx-kits:read`  → `library:read`
- * - `skillx-kits:write` → `kits:write:@<handle>` for each active publisher the account owns
+ * - `skillx-kits:write` → `kits:write:@<handle>` for each active publisher the account owns,
+ *   and for each such personal handle (never the `@agentkit` kit-content publisher)
+ *   `releases:publish:@<handle>` (publish and promote, like a scoped publish key) and the
+ *   token-only `owner:manage:@<handle>` (owner actions, see lib/releases/release-state-http.ts)
  */
-import { LIBRARY_READ_SCOPE, kitsWriteScope } from "~/lib/auth/api-key-scopes";
+import { LIBRARY_READ_SCOPE, kitsWriteScope, ownerManageScope, releasePublishScope } from "~/lib/auth/api-key-scopes";
 import { releaseError } from "~/lib/releases/release-http";
 import { InvalidAccessTokenError, verifyAccessToken } from "./access-token";
-import { SKILLX_KITS_READ, SKILLX_KITS_WRITE, agentKitIssuer, linkSettingsUrl } from "./agentkit-config";
+import { SKILLX_KITS_READ, SKILLX_KITS_WRITE, agentKitIdentityEnabled, agentKitIssuer, linkSettingsUrl } from "./agentkit-config";
 import { ensureLinkLive, LinkUnavailableError } from "./link-liveness";
 import type { LinkEnv } from "./link-liveness";
 import { linkOfSubject } from "./link-store";
@@ -19,6 +22,12 @@ export interface AgentKitCredential {
   userId: string;
   scopes: string[];
 }
+
+/** Resolves a bearer access token to its linked account, or throws the bearer's 401/403/503. */
+export type AgentKitResolver = (token: string) => Promise<AgentKitCredential>;
+
+/** The publisher reserved for AgentKit kit content; a token never publishes or manages under it. */
+export const AGENTKIT_PUBLISHER_HANDLE = "agentkit";
 
 async function ownedHandles(db: D1Database, userId: string): Promise<string[]> {
   const { results } = await db
@@ -31,7 +40,11 @@ async function ownedHandles(db: D1Database, userId: string): Promise<string[]> {
 export async function skillxScopesFor(db: D1Database, userId: string, granted: readonly string[]): Promise<string[]> {
   const scopes: string[] = [];
   if (granted.includes(SKILLX_KITS_READ)) scopes.push(LIBRARY_READ_SCOPE);
-  if (granted.includes(SKILLX_KITS_WRITE)) scopes.push(...(await ownedHandles(db, userId)).map(kitsWriteScope));
+  if (granted.includes(SKILLX_KITS_WRITE)) {
+    const handles = await ownedHandles(db, userId);
+    scopes.push(...handles.map(kitsWriteScope));
+    for (const handle of handles.filter((h) => h !== AGENTKIT_PUBLISHER_HANDLE)) scopes.push(releasePublishScope(handle), ownerManageScope(handle));
+  }
   return scopes;
 }
 
@@ -57,4 +70,9 @@ export async function resolveAgentKitBearer(env: LinkEnv, token: string, fetcher
     throw error;
   }
   return { userId: link.userId, scopes: await skillxScopesFor(env.DB, link.userId, claims.scopes) };
+}
+
+/** The resolver of linked AgentKit bearer tokens, or null while `SKILLX_AGENTKIT_IDENTITY` is off. */
+export function agentKitResolver(env: LinkEnv): AgentKitResolver | null {
+  return agentKitIdentityEnabled(env) ? (token) => resolveAgentKitBearer(env, token) : null;
 }

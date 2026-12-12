@@ -2,9 +2,13 @@
  * Authorization of a release upload: a scoped publisher API key
  * (`releases:publish:@<handle>`) whose owner owns the active publisher of the
  * package handle, or a short-lived OIDC publish token (`sxo_...`, minted by
- * the trusted publishing exchange) for exactly that handle. Sessions and
- * legacy unscoped keys are not accepted.
+ * the trusted publishing exchange) for exactly that handle, or (while
+ * `SKILLX_AGENTKIT_IDENTITY` is on) a linked agentkit.best access token whose
+ * translated scopes hold `releases:publish:@<handle>`; its `apiKeyId` is
+ * `agentkit:<userId>`. Sessions and legacy unscoped keys are not accepted.
  */
+import { looksLikeJwt } from "~/lib/agentkit/access-token";
+import type { AgentKitResolver } from "~/lib/agentkit/bearer-credential";
 import { hashApiKey, hashScopedApiKey } from "~/lib/auth/api-key-utils";
 import { parseStoredScopes, releasePublishScope } from "~/lib/auth/api-key-scopes";
 import { releaseError } from "./release-http";
@@ -34,6 +38,23 @@ export interface PublisherAuthOptions {
   /** `SKILLX_TOKEN_SECRET`; without it OIDC publish tokens are refused. */
   tokenSecret?: string | null;
   now?: Date;
+  /** Resolves linked AgentKit access tokens; null or absent while the identity flag is off. */
+  agentKit?: AgentKitResolver | null;
+}
+
+/** The active publisher `handle` owned by `userId`, or 403. */
+async function ownedActivePublisher(db: D1Database, handle: string, userId: string, holder: string): Promise<{ id: string }> {
+  const publisher = await db
+    .prepare("SELECT id, owner_user_id, state FROM publishers WHERE handle = ?")
+    .bind(handle)
+    .first<{ id: string; owner_user_id: string | null; state: string }>();
+  if (publisher === null || publisher.owner_user_id !== userId) {
+    throw releaseError(403, "publisher.not_owner", `the ${holder} owner does not own publisher @${handle}`);
+  }
+  if (publisher.state !== "active") {
+    throw releaseError(403, "publisher.inactive", `publisher @${handle} is ${publisher.state}`);
+  }
+  return publisher;
 }
 
 export async function authorizeReleasePublisher(
@@ -49,6 +70,14 @@ export async function authorizeReleasePublisher(
     if (authorized === null) throw unauthorized();
     return authorized;
   }
+  if (options.agentKit && looksLikeJwt(token)) {
+    const { userId, scopes } = await options.agentKit(token);
+    if (!scopes.includes(releasePublishScope(handle))) {
+      throw releaseError(403, "auth.scope_missing", `this AgentKit access token does not hold the ${releasePublishScope(handle)} scope`);
+    }
+    const publisher = await ownedActivePublisher(db, handle, userId, "token");
+    return { publisherId: publisher.id, handle, userId, apiKeyId: `agentkit:${userId}` };
+  }
   if (!API_KEY_PATTERN.test(token)) throw unauthorized();
 
   const key = await db.prepare(KEY_QUERY).bind(await hashScopedApiKey(token)).first<KeyRow>();
@@ -61,16 +90,7 @@ export async function authorizeReleasePublisher(
   const scopes = parseStoredScopes(key.scopes);
   if (scopes === null || !scopes.includes(releasePublishScope(handle))) throw scopeMissing(handle);
 
-  const publisher = await db
-    .prepare("SELECT id, owner_user_id, state FROM publishers WHERE handle = ?")
-    .bind(handle)
-    .first<{ id: string; owner_user_id: string | null; state: string }>();
-  if (publisher === null || publisher.owner_user_id !== key.user_id) {
-    throw releaseError(403, "publisher.not_owner", `the key owner does not own publisher @${handle}`);
-  }
-  if (publisher.state !== "active") {
-    throw releaseError(403, "publisher.inactive", `publisher @${handle} is ${publisher.state}`);
-  }
+  const publisher = await ownedActivePublisher(db, handle, key.user_id, "key");
 
   try {
     await db.prepare("UPDATE api_keys SET last_used_at = ? WHERE id = ?").bind(Date.now(), key.id).run();

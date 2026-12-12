@@ -2,7 +2,8 @@
  * Owner management of a package: change its visibility, soft-delete it and
  * restore it. Authorization mirrors the release state API:
  *
- * - An account (session or unscoped key) must own the package's publisher;
+ * - An account (session, unscoped key, or linked AgentKit token holding
+ *   `owner:manage:@handle`) must own the package's publisher;
  *   anyone else gets the unknown-package `404 not_found`, so the endpoints
  *   cannot test whether a package exists. The owner of a suspended or revoked
  *   publisher gets `403 publisher_revoked`.
@@ -15,7 +16,7 @@
  *   web session and `"approve": true`, never an API key (`403
  *   visibility.approval_required`): unlisted is anonymously readable by name.
  *   Narrowing (public to unlisted, anything to private) is allowed with a
- *   session or an unscoped key. A deleted package cannot change visibility
+ *   session, an unscoped key or a linked AgentKit token. A deleted package cannot change visibility
  *   (`404`).
  */
 import type { PackageVisibility } from "@skillx/contracts";

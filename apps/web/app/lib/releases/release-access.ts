@@ -83,6 +83,9 @@ export function parsePackageIdentity(scope: string | undefined, slug: string | u
   return identity;
 }
 
+/** The publisher handle (without `@`) of a parsed `@handle/slug` identity. */
+export const handleOfPackage = (identity: string): string => identity.slice(1, identity.indexOf("/"));
+
 export function parseReleaseVersion(raw: string | undefined): string {
   if (raw === undefined || raw.length > VERSION_MAX_LENGTH || !RELEASE_VERSION_PATTERN.test(raw)) {
     throw releaseError(400, "invalid_version", "version must be a SemVer 2.0 version without build metadata");
