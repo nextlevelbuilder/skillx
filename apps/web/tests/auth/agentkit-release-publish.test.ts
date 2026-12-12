@@ -59,7 +59,7 @@ describe("release publish with a linked AgentKit token", () => {
     expect((await promote("@alpha/demo", await token(), { from: "stable", to: "beta" })).body.error.code).toBe("promote.demotion_forbidden");
     h.d1.raw.prepare("UPDATE package_releases SET channel = 'alpha'").run();
     expect((await promote("@alpha/demo", await token(), { from: "alpha", to: "beta" })).status).toBe(200);
-    const rows = h.d1.raw.prepare("SELECT actor_kind, actor_id, outcome FROM release_state_audit WHERE subject_kind = 'release_channel' ORDER BY rowid").all();
-    expect(rows.at(-1)).toEqual({ actor_kind: "publisher_key", actor_id: "agentkit:user-a", outcome: "applied" });
+    const rows = h.d1.raw.prepare("SELECT actor_kind, actor_id, outcome, credential_kind FROM release_state_audit WHERE subject_kind = 'release_channel' ORDER BY rowid").all();
+    expect(rows.at(-1)).toEqual({ actor_kind: "publisher_key", actor_id: "agentkit:user-a", outcome: "applied", credential_kind: "agentkit_token" });
   });
 });

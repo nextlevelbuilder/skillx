@@ -3,7 +3,8 @@
  * and personal kits, and the shared soft-delete lifecycle.
  *
  * Every applied change writes one append-only `package_audit` row in the same
- * D1 batch as the change. Both statements carry the same compare-and-set
+ * D1 batch as the change, naming the actor and, for an account, the kind of
+ * credential it used (`credential_kind`: session, api_key or agentkit_token). Both statements carry the same compare-and-set
  * guard and run in one transaction, so the audit row exists exactly when the
  * change applied: a lost race writes neither.
  *
@@ -47,8 +48,8 @@ export interface Guarded {
 export async function applyAudited(db: D1Database, entry: AuditEntry, guard: Guarded, update: Guarded): Promise<boolean> {
   const audit = db
     .prepare(
-      `INSERT INTO package_audit (id, subject_kind, subject_id, subject_name, actor_kind, actor_id, action, from_value, to_value, created_at)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql}`,
+      `INSERT INTO package_audit (id, subject_kind, subject_id, subject_name, actor_kind, actor_id, action, from_value, to_value, created_at, credential_kind)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql}`,
     )
     .bind(
       `pau_${crypto.randomUUID()}`,
@@ -61,6 +62,7 @@ export async function applyAudited(db: D1Database, entry: AuditEntry, guard: Gua
       entry.from,
       entry.to,
       entry.at,
+      entry.actor.kind === "admin" ? null : (entry.actor.credential ?? null),
       ...guard.binds,
     );
   const results = await db.batch([audit, db.prepare(update.sql).bind(...update.binds)]);

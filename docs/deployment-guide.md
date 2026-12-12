@@ -626,6 +626,20 @@ Apply it with `pnpm run db:migrate:remote` before deploying the code; until then
 the recompute endpoint answers `503 recompute_lease_unavailable` and nothing else
 is affected. Rollback: deploy the previous code, then `DROP TABLE admin_job_leases`.
 
+**Migration 0026 and the owner-audit credential kind.**
+`0026_owner_audit_credential_kind` adds the nullable `credential_kind` to
+`release_state_audit` and `package_audit` (`session`, `api_key` or
+`agentkit_token`; NULL for the admin, an OIDC publish token and every existing
+row). There is no backfill: the append-only triggers abort any `UPDATE`, and
+adding a column does not fire them. The order matters: the new code writes the
+column on every state change, promotion and owner action, which fail until it
+exists, so apply it with `pnpm run db:migrate:remote` after a backup and
+before deploying the code. Code before 0026 runs fine on the migrated schema
+and leaves the column NULL. No flag changes. Rollback: deploy the previous
+code, then run the header SQL of `0026_owner_audit_credential_kind.sql`, which
+drops both columns (their values are lost) and removes the `d1_migrations`
+row.
+
 The CLI installer (`skillx install`, `sync --locked`, `mcp`) needs no server
 change beyond the release read API, but it verifies manifest signatures
 against keys the user trusts (see [CLI reference](./cli-reference.md#trusted-signing-keys)).

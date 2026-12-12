@@ -24,6 +24,9 @@ import { refreshViewerLink } from "~/lib/agentkit/link-liveness";
 import { releaseError } from "~/lib/releases/release-http";
 import type { ReleaseHttpError } from "~/lib/releases/release-http";
 
+/** How the acting account authenticated, as recorded on owner-action audit rows. */
+export type CredentialKind = "session" | "api_key" | "agentkit_token";
+
 export interface RequestCredential {
   /** The acting account; null for anonymous. */
   userId: string | null;
@@ -31,6 +34,8 @@ export interface RequestCredential {
   keyId: string | null;
   /** The key's scopes; null for an unscoped key, a session or anonymous (no scope restriction). */
   scopes: readonly string[] | null;
+  /** The kind of credential; null for anonymous. */
+  credential: CredentialKind | null;
 }
 
 /** Which scoped keys a route family accepts at all; the default accepts none. */
@@ -43,12 +48,12 @@ export const invalidApiKey = (): ReleaseHttpError =>
   releaseError(401, "invalid_api_key", "the Authorization header does not carry a valid read API key");
 
 /** The owner and scopes of an unrevoked scoped key, or null. */
-async function authenticateScopedKey(db: D1Database, token: string): Promise<{ keyId: string; userId: string; scopes: string[] } | null> {
+async function authenticateScopedKey(db: D1Database, token: string): Promise<{ keyId: string; userId: string; scopes: string[]; credential: "api_key" } | null> {
   if (!API_KEY_PATTERN.test(token)) return null;
   const row = await db.prepare(SCOPED_KEY_QUERY).bind(await hashScopedApiKey(token)).first<{ id: string; user_id: string; scopes: string | null }>();
   if (row === null) return null;
   // A scoped hash with a NULL column cannot be minted; treat it as granting nothing.
-  return { keyId: row.id, userId: row.user_id, scopes: parseStoredScopes(row.scopes) ?? [] };
+  return { keyId: row.id, userId: row.user_id, scopes: parseStoredScopes(row.scopes) ?? [], credential: "api_key" };
 }
 
 /** Records the use of an accepted key; a refused key never shows as used. */
@@ -70,7 +75,7 @@ export async function resolveRequestCredential(
   if (header === null) {
     const viewer = await authenticateRequest(request, env);
     if (viewer) await refreshViewerLink(env, viewer.userId);
-    return { userId: viewer?.userId ?? null, keyId: null, scopes: null };
+    return { userId: viewer?.userId ?? null, keyId: null, scopes: null, credential: viewer ? "session" : null };
   }
   // The auth scheme is case-insensitive (RFC 9110 section 11.1).
   const key = /^bearer\s+(\S+)\s*$/i.exec(header)?.[1] ?? "";
@@ -78,14 +83,14 @@ export async function resolveRequestCredential(
   const owner = await authenticateApiKey(getDb(env.DB), key);
   if (owner !== null) {
     await refreshViewerLink(env, owner.userId);
-    return { userId: owner.userId, keyId: owner.keyId, scopes: null };
+    return { userId: owner.userId, keyId: owner.keyId, scopes: null, credential: "api_key" };
   }
   const scoped = await authenticateScopedKey(env.DB, key);
   if (scoped === null && agentKitIdentityEnabled(env) && looksLikeJwt(key)) {
     // An agentkit.best access token runs as the linked account with translated scopes.
     const agentKit = await resolveAgentKitBearer(env, key);
     if (!accepts(agentKit.scopes)) throw invalidApiKey();
-    return { userId: agentKit.userId, keyId: null, scopes: agentKit.scopes };
+    return { userId: agentKit.userId, keyId: null, scopes: agentKit.scopes, credential: "agentkit_token" };
   }
   if (scoped === null || !accepts(scoped.scopes)) throw invalidApiKey();
   await recordKeyUse(env.DB, scoped.keyId);

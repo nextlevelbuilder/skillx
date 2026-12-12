@@ -1824,7 +1824,11 @@ Every change writes one row to the append-only `package_audit` table
 (migration `0022_creator_dashboard`, triggers refuse `UPDATE` and `DELETE`):
 `subject_kind` (`package` or `kit`), `subject_id`, `subject_name`,
 `actor_kind`, `actor_id`, `action` (`visibility`, `delete`, `restore`),
-`from_value`, `to_value`, `created_at`. The write and its audit row commit in
+`from_value`, `to_value`, `created_at`, and `credential_kind` (migration
+`0026_owner_audit_credential_kind`): how an account actor authenticated,
+`session`, `api_key` or `agentkit_token` (a linked AgentKit access token);
+NULL for the admin and for rows written before 0026. `actor_kind` stays
+`user` for every account credential. The write and its audit row commit in
 one batch under the same guard, so a lost race writes neither (`409`).
 
 | Status | Codes |
@@ -1892,7 +1896,9 @@ while the write limiter is missing or failing).
 `release_state_audit`: `id`, `subject_kind` (`release` or `publisher`),
 `subject_id`, `actor_kind` (`admin` or `user`), `actor_id`, `from_state`
 (`none` for a publisher creation), `to_state`, `outcome`, `reason`,
-`created_at`, index
+`created_at`, `credential_kind` (added by `0026_owner_audit_credential_kind`:
+`session`, `api_key` or `agentkit_token` for an account or publish-key actor;
+NULL for the admin, an OIDC publish token and rows before 0026), index
 `idx_release_state_audit_subject`, and triggers
 `release_state_audit_no_update` / `release_state_audit_no_delete`. No foreign
 keys, so the history outlives its subject. Additive; the header rollback drops

@@ -47,14 +47,17 @@ const TARGETS = {
 } as const;
 
 export const AUDIT_COLUMNS = "id, subject_kind, subject_id, actor_kind, actor_id, from_state, to_state, outcome, reason, created_at";
+/** `AUDIT_COLUMNS` plus the credential kind of an account actor (NULL for the admin and legacy rows). */
+const ACTOR_AUDIT_COLUMNS = `${AUDIT_COLUMNS}, credential_kind`;
+const credentialOf = (input: TransitionInput<string>) => (input.actor.kind === "admin" ? null : (input.actor.credential ?? null));
 const auditId = () => `rsa_${crypto.randomUUID()}`;
 
 /** Records an attempt that never reached the compare-and-set. */
 export async function recordAttempt(db: D1Database, attempt: Attempt, outcome: AttemptOutcome): Promise<void> {
   const { kind, subjectId, input } = attempt;
   await db
-    .prepare(`INSERT INTO release_state_audit (${AUDIT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .bind(auditId(), kind, subjectId, input.actor.kind, input.actor.id, input.from, input.to, outcome, input.reason, input.now.getTime())
+    .prepare(`INSERT INTO release_state_audit (${ACTOR_AUDIT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(auditId(), kind, subjectId, input.actor.kind, input.actor.id, input.from, input.to, outcome, input.reason, input.now.getTime(), credentialOf(input))
     .run();
 }
 
@@ -76,25 +79,26 @@ export async function compareAndSet(db: D1Database, attempt: Attempt, plan: CasP
   const current = `EXISTS (SELECT 1 FROM ${table} WHERE id = ? AND ${column} = ?)`;
   const currentBinds = [subjectId, input.from];
   const actor = [input.actor.kind, input.actor.id];
+  const credential = credentialOf(input);
   const at = input.now.getTime();
 
   const requestRowId = auditId();
   const refused = db
     .prepare(
-      `INSERT INTO release_state_audit (${AUDIT_COLUMNS})
-       SELECT ?, ?, ?, ?, ?, ?, ?, CASE WHEN (${guard.sql}) THEN 'stale' ELSE 'denied' END, ?, ?
+      `INSERT INTO release_state_audit (${ACTOR_AUDIT_COLUMNS})
+       SELECT ?, ?, ?, ?, ?, ?, ?, CASE WHEN (${guard.sql}) THEN 'stale' ELSE 'denied' END, ?, ?, ?
         WHERE NOT ((${guard.sql}) AND ${current})`,
     )
-    .bind(requestRowId, kind, subjectId, ...actor, input.from, input.to, ...guard.binds, input.reason, at, ...guard.binds, ...currentBinds);
+    .bind(requestRowId, kind, subjectId, ...actor, input.from, input.to, ...guard.binds, input.reason, at, credential, ...guard.binds, ...currentBinds);
   const edgeIds = path.slice(1).map(() => auditId());
   const edges = edgeIds.map((id, i) =>
     db
       .prepare(
-        `INSERT INTO release_state_audit (${AUDIT_COLUMNS})
-         SELECT ?, ?, ?, ?, ?, ?, ?, 'applied', ?, ?
+        `INSERT INTO release_state_audit (${ACTOR_AUDIT_COLUMNS})
+         SELECT ?, ?, ?, ?, ?, ?, ?, 'applied', ?, ?, ?
           WHERE (${guard.sql}) AND ${current}`,
       )
-      .bind(id, kind, subjectId, ...actor, path[i], path[i + 1], input.reason, at, ...guard.binds, ...currentBinds),
+      .bind(id, kind, subjectId, ...actor, path[i], path[i + 1], input.reason, at, credential, ...guard.binds, ...currentBinds),
   );
   const update = db
     .prepare(

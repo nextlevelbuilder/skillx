@@ -99,6 +99,7 @@ describe("AgentKit access token as a SkillX credential", () => {
       userId: "user-a",
       keyId: null,
       scopes: ["library:read", "kits:write:@alpha", "releases:publish:@alpha", "owner:manage:@alpha"],
+      credential: "agentkit_token",
     });
   });
 

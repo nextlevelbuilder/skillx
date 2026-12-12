@@ -127,7 +127,7 @@ pnpm db:migrate:remote    # Apply migrations to remote D1
 ## Database Tables (Drizzle schema)
 
 `skills`, `skill_references`, `ratings`, `reviews`, `favorites`, `votes`, `usageStats`, `apiKeys`, `installs`
-Registry: `packages` (visibility `public|unlisted|private`, soft-delete `deleted_at`), `package_releases`, `publishers`, append-only `package_audit` (owner visibility/delete/restore), and more in `lib/db/registry-schema.ts`
+Registry: `packages` (visibility `public|unlisted|private`, soft-delete `deleted_at`), `package_releases`, `publishers`, append-only `package_audit` (owner visibility/delete/restore; it and `release_state_audit` record `credential_kind` `session|api_key|agentkit_token`, migration 0026, NULL for admin and older rows), and more in `lib/db/registry-schema.ts`
 Plus Better Auth tables: `user`, `session`, `account`, `verification`
 
 ## Key Patterns

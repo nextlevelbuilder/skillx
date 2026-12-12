@@ -16,7 +16,7 @@ beforeEach(async () => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const kitAudit = () => k.h.d1.raw.prepare("SELECT subject_name, actor_kind, actor_id, action FROM package_audit ORDER BY created_at, rowid").all();
+const kitAudit = () => k.h.d1.raw.prepare("SELECT subject_name, actor_kind, actor_id, action, credential_kind FROM package_audit ORDER BY created_at, rowid").all();
 
 describe("kit owner actions with a linked AgentKit token", () => {
   it("soft-deletes and restores the owner's kit", async () => {
@@ -25,8 +25,8 @@ describe("kit owner actions with a linked AgentKit token", () => {
     expect((await k.call("restore", {}, { key: await token(), env: IDENTITY_ENV })).status).toBe(200);
     expect((await k.call("")).status).toBe(200);
     expect(kitAudit()).toEqual([
-      { subject_name: "@alpha/my-kit", actor_kind: "user", actor_id: "user-a", action: "delete" },
-      { subject_name: "@alpha/my-kit", actor_kind: "user", actor_id: "user-a", action: "restore" },
+      { subject_name: "@alpha/my-kit", actor_kind: "user", actor_id: "user-a", action: "delete", credential_kind: "agentkit_token" },
+      { subject_name: "@alpha/my-kit", actor_kind: "user", actor_id: "user-a", action: "restore", credential_kind: "agentkit_token" },
     ]);
   });
 

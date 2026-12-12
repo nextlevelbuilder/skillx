@@ -11,7 +11,8 @@ import { IDENTITY_ENV, useAgentKitToken } from "./agentkit-token-harness";
  * translates to the token-only `owner:manage:@<handle>` for each personal
  * handle the account owns, which lets the token yank, narrow visibility, and
  * delete or restore. Unyank, widening and anything admin-only stay refused,
- * as do other handles and every stored API key.
+ * as do other handles and every stored API key. Every audit row names the
+ * credential kind (`agentkit_token`, `session`, `api_key`; NULL for the admin).
  */
 const session = vi.hoisted(() => ({ user: null as { id: string } | null }));
 vi.mock("~/lib/auth/session-helpers", () => ({
@@ -29,6 +30,9 @@ beforeEach(async () => {
   await publish();
 });
 afterEach(() => vi.unstubAllGlobals());
+
+const credentialRows = (table: "package_audit" | "release_state_audit") =>
+  h.d1.raw.prepare(`SELECT actor_kind, credential_kind FROM ${table} ORDER BY created_at, rowid`).all().map((r: any) => [r.actor_kind, r.credential_kind]);
 
 async function publishBeta() {
   const key = await h.createKey("user-b", [releasePublishScope("beta")]);
@@ -66,6 +70,7 @@ describe("owner actions with a linked AgentKit token", () => {
   it("cannot restore a package the admin deleted", async () => {
     expect((await manage("@alpha/demo", "delete", {}, { admin: ADMIN })).status).toBe(200);
     expectError(await manage("@alpha/demo", "restore", {}, { key: await token(), env }), 403, "restore.admin_deleted");
+    expect(credentialRows("package_audit")).toEqual([["admin", null]]);
   });
 
   it("answers 403 auth.scope_missing for another account's handle and for @agentkit", async () => {
@@ -97,5 +102,41 @@ describe("owner:manage on stored API keys", () => {
     }
     expect(packageAudit(h)).toEqual([]);
     expect(stateOf("1.0.0")).toBe("published");
+  });
+});
+
+describe("credential kind on owner-action audit rows", () => {
+  it("records agentkit_token for a token-driven yank, visibility change, delete and restore", async () => {
+    expect((await change("@alpha/demo", "1.0.0", { from: "published", to: "yanked" }, { key: await token(), env })).status).toBe(200);
+    expect(credentialRows("release_state_audit")).toEqual([["user", "agentkit_token"]]);
+    expect((await manage("@alpha/demo", "visibility", { from: "public", to: "unlisted" }, { key: await token(), env })).status).toBe(200);
+    expect((await manage("@alpha/demo", "delete", {}, { key: await token(), env })).status).toBe(200);
+    expect((await manage("@alpha/demo", "restore", {}, { key: await token(), env })).status).toBe(200);
+    expect(credentialRows("package_audit")).toEqual([
+      ["user", "agentkit_token"],
+      ["user", "agentkit_token"],
+      ["user", "agentkit_token"],
+    ]);
+  });
+
+  it("records session and api_key for the web session and an unscoped key, and nothing for the admin", async () => {
+    const ownerKey = await h.createKey("user-a", null);
+    session.user = { id: "user-a" };
+    const sameOrigin = { headers: { Origin: "https://skillx.test" } };
+    expect((await change("@alpha/demo", "1.0.0", { from: "published", to: "yanked" }, sameOrigin)).status).toBe(200);
+    expect((await manage("@alpha/demo", "visibility", { from: "public", to: "private" }, { key: ownerKey })).status).toBe(200);
+    expect((await manage("@alpha/demo", "delete", {}, sameOrigin)).status).toBe(200);
+    expect((await manage("@alpha/demo", "restore", {}, { admin: ADMIN })).status).toBe(200);
+    expect(credentialRows("release_state_audit")).toEqual([["user", "session"]]);
+    expect(credentialRows("package_audit")).toEqual([
+      ["user", "api_key"],
+      ["user", "session"],
+      ["admin", null],
+    ]);
+  });
+
+  it("records the credential on a refused attempt too", async () => {
+    expectError(await change("@alpha/demo", "1.0.0", { from: "published", to: "quarantined" }, { key: await token(), env }), 403, "transition.admin_only");
+    expect(credentialRows("release_state_audit")).toEqual([["user", "agentkit_token"]]);
   });
 });

@@ -10,6 +10,7 @@
 import { looksLikeJwt } from "~/lib/agentkit/access-token";
 import type { AgentKitResolver } from "~/lib/agentkit/bearer-credential";
 import { hashApiKey, hashScopedApiKey } from "~/lib/auth/api-key-utils";
+import type { CredentialKind } from "~/lib/auth/scoped-viewer";
 import { parseStoredScopes, releasePublishScope } from "~/lib/auth/api-key-scopes";
 import { releaseError } from "./release-http";
 import { verifyOidcPublishToken } from "./trusted-publish-token";
@@ -19,6 +20,8 @@ export interface AuthorizedPublisher {
   handle: string;
   userId: string;
   apiKeyId: string;
+  /** How the publisher authenticated; absent for an OIDC publish token. */
+  credential?: CredentialKind;
 }
 
 const API_KEY_PATTERN = /^sx_[0-9a-f]{64}$/;
@@ -76,7 +79,7 @@ export async function authorizeReleasePublisher(
       throw releaseError(403, "auth.scope_missing", `this AgentKit access token does not hold the ${releasePublishScope(handle)} scope`);
     }
     const publisher = await ownedActivePublisher(db, handle, userId, "token");
-    return { publisherId: publisher.id, handle, userId, apiKeyId: `agentkit:${userId}` };
+    return { publisherId: publisher.id, handle, userId, apiKeyId: `agentkit:${userId}`, credential: "agentkit_token" };
   }
   if (!API_KEY_PATTERN.test(token)) throw unauthorized();
 
@@ -98,5 +101,5 @@ export async function authorizeReleasePublisher(
     // Usage bookkeeping must not block a publish; the failure is still reported.
     console.warn("release publish: cannot record API key use:", error instanceof Error ? error.message : String(error));
   }
-  return { publisherId: publisher.id, handle, userId: key.user_id, apiKeyId: key.id };
+  return { publisherId: publisher.id, handle, userId: key.user_id, apiKeyId: key.id, credential: "api_key" };
 }

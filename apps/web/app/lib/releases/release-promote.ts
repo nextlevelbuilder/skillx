@@ -74,7 +74,7 @@ async function resolvePromoteActor(request: Request, env: Env, handle: string, n
   if (request.headers.get("X-Admin-Secret") === null && (await isPublisherCredential(env.DB, request, agentKit !== null))) {
     const auth = await authorizeReleasePublisher(env.DB, request, handle, { tokenSecret: tokenSecret(env), now, agentKit });
     await enforceWriteLimit(env, rateLimitCaller(request, `key:${auth.apiKeyId}`), true);
-    return { kind: "publisher_key", id: auth.apiKeyId };
+    return { kind: "publisher_key", id: auth.apiKeyId, credential: auth.credential };
   }
   return resolveLimitedActor(request, env);
 }

@@ -68,9 +68,9 @@ export async function resolveScopedActor(request: Request, env: ReleaseStateEnv,
     if (!(await adminSecretMatches(presented, env.ADMIN_SECRET))) throw releaseError(401, "invalid_admin_secret", "X-Admin-Secret is not valid");
     return { actor: { kind: "admin", id: "admin" }, scopes: null };
   }
-  const { userId, scopes } = await resolveRequestCredential(request, env, accepts);
+  const { userId, scopes, credential } = await resolveRequestCredential(request, env, accepts);
   if (userId === null) throw releaseError(401, "auth.required", "sign in, or send Authorization: Bearer <account API key>");
-  return { actor: { kind: "user", id: userId }, scopes };
+  return { actor: { kind: "user", id: userId, credential }, scopes };
 }
 
 /** An optional audit reason: 1 to 512 UTF-8 bytes without control, format or separator characters. */
