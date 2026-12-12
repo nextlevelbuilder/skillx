@@ -28,6 +28,17 @@ const DECLARATION = `{
   "claude-code": { "status": "unsupported" }
 }`;
 
+const FRONTMATTER = `---
+name: my-skill
+description: What it does
+compatible:
+  agentkit:
+    status: declared
+    versions: ">=1.0.0 <2.0.0"
+  claude-code:
+    status: unsupported
+---`;
+
 const CODE_BLOCK =
   "overflow-x-auto rounded-lg border border-sx-border bg-sx-bg-elevated p-4 font-mono text-xs text-sx-fg-muted";
 
@@ -110,6 +121,20 @@ export default function DocsPublishers() {
             resolve to <span className="text-sx-fg">blocked</span> rather than to silent support.
             Declaring nothing is <span className="text-sx-fg">unknown</span>, which is not the same
             as compatible and is never treated as compatibility by the API, the CLI, or an agent.
+          </p>
+          <p className="mt-4 mb-4 text-sm text-sx-fg-muted">
+            Put it in your SKILL.md frontmatter under <code>compatible</code> (or its alias{" "}
+            <code>compatibility</code>). A release also reads <code>compatible</code> from{" "}
+            <code>skillx.json</code>, which wins over SKILL.md when it has the key. Quote version
+            ranges.
+          </p>
+          <pre className={CODE_BLOCK}>
+            <code>{FRONTMATTER}</code>
+          </pre>
+          <p className="mt-4 text-sm text-sx-fg-muted">
+            An invalid declaration, even one bad runtime among good ones, is stored as nothing and
+            shows as <span className="text-sx-fg">unknown</span>; it never fails the publish. SkillX
+            never guesses compatibility from your skill&apos;s text.
           </p>
         </div>
       </section>

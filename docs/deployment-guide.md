@@ -842,6 +842,37 @@ endpoint contract is the header of `apps/web/app/routes/api.admin.recompute.ts`.
    (same `X-Admin-Secret` header): `progress` is the KV checkpoint, `lease` the run
    holding the lock (`null` when free).
 
+### Backfill declared compatibility
+
+`skills.compatibility_json` is written on import, seed and lazy content sync from the
+SKILL.md frontmatter declaration ([`docs/api-reference.md`](api-reference.md#declaring-compatibility)).
+Rows written before those writers shipped stay NULL (`unknown`) until this one-off
+backfill recomputes them from their stored content. It only reads remote D1; the
+generated SQL is applied by hand after a backup. It never touches `package_releases`:
+releases published before the writer stay NULL (their trees are in R2, not D1).
+Usage is in [`scripts/README.md`](../scripts/README.md#backfill-declared-compatibility).
+
+1. **Dry run** and record the counts it prints (`declared`, `unknown`, `changes`):
+   `node scripts/backfill-compatibility.mjs --remote`.
+2. **Back up D1 first.** Note a Time Travel restore point, then export the table per
+   table: the FTS5 virtual tables make a whole-database `wrangler d1 export` fail.
+   ```bash
+   cd apps/web
+   wrangler d1 time-travel info skillx-db          # note the bookmark
+   wrangler d1 export skillx-db --remote --table=skills --output=skills-$(date -u +%Y%m%d%H%M).sql
+   ```
+   Keep the export outside the repository; it contains user content.
+3. **Emit the SQL:** `node scripts/backfill-compatibility.mjs --remote --sql=compat.sql`.
+   It also writes every changed row's previous value to
+   `.compatibility-backfill-<time>.json` (git-ignored), the targeted undo.
+4. **Review and apply:** `wrangler d1 execute skillx-db --remote --file=compat.sql`
+   (from `apps/web`).
+5. **Verify:** a second dry run reports `changes: 0`. `llms.txt` bodies pick the
+   change up within their 5-minute KV TTL. Record the counts on the issue.
+
+Rollback: restore the Time Travel bookmark only if other data went wrong; for this
+column alone, set each row back from the previous-values JSON.
+
 ### Add Environment Variable
 
 ```bash

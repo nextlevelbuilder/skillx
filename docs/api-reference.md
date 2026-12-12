@@ -797,6 +797,8 @@ gets `403`; API-key requests are not checked.
 - Risk label assigned: `"safe"`, `"caution"`, `"danger"`, or `"unknown"`
 - Suspicious content sanitized before storage (zero-width chars + ANSI escapes removed)
 - GitHub write access validated before publishing
+- `compatibility_json` is set from the SKILL.md frontmatter declaration, or
+  NULL (see [Declaring compatibility](#declaring-compatibility))
 
 **Errors**:
 
@@ -808,6 +810,47 @@ gets `403`; API-key requests are not checked.
 | 404 | `{ "error": "No SKILL.md files found" }` | Repo doesn't contain skills |
 
 ---
+
+### Declaring compatibility
+
+A publisher declares where a skill runs with a `compatible` map from runtime id
+to `{ status, versions?, scopes?, requires? }` (`status` is `declared` or
+`unsupported`; `versions` is a semver range string). The catalog, `/skills/<slug>.md`,
+`llms.txt`/`llms-full.txt`, the search filter and the MCP tools report it as
+`declared`; a runtime not declared stays `unknown`. Nothing is inferred from a
+skill's content: only an explicit declaration counts.
+
+| Where | Source | Column |
+|-------|--------|--------|
+| Listing (register/import, seed, lazy content sync) | SKILL.md YAML frontmatter, key `compatible` or its alias `compatibility` | `skills.compatibility_json` |
+| Release (`POST .../releases`) | `skillx.json` at the tree root, key `compatible` (the field `skillx install` enforces); when it has no such key, the root SKILL.md frontmatter as above | `package_releases.compatibility_json` |
+
+```yaml
+---
+name: my-skill
+description: ...
+compatible:
+  agentkit:
+    status: declared
+    versions: ">=1.0.0"   # quote ranges: an unquoted 1.0 is a number and invalid
+  codex:
+    status: unsupported
+---
+```
+
+Every declaration is checked with `validateCompatibilityDeclaration` from
+`@skillx/contracts`, the validator the readers use. An invalid declaration (an
+unknown `status`, a non-string `versions`, one bad runtime among good ones,
+both `compatible` and `compatibility` in one frontmatter, an empty map, or an
+unreadable `skillx.json`) is stored as NULL and reads as `unknown`, never as a
+partial map; it does not fail the publish or the import. In a release, the
+first source that has the key decides: an invalid `skillx.json` `compatible`
+is NULL even if SKILL.md declares something. Writes are idempotent: the same
+content always yields the same stored JSON. The `llms.txt` bodies are
+KV-cached for 5 minutes per origin and size, so a changed declaration shows
+there within that TTL. Rows that existed before these writers are filled by
+`scripts/backfill-compatibility.mjs` (`docs/deployment-guide.md`, "Backfill
+declared compatibility").
 
 ### Auth (Better Auth)
 
@@ -1191,6 +1234,11 @@ translated scopes hold it. Unscoped keys are rejected (`auth.scope_missing`).
   `sourceProvenance` is asserted by the publisher and not verified (GitHub
   OIDC is a follow-up); the registry signature covers it but does not vouch
   for it.
+
+**Compatibility**: the declaration is read from the uploaded tree, never from
+the metadata header, and stored in `package_releases.compatibility_json`; see
+[Declaring compatibility](#declaring-compatibility). The signed manifest does
+not carry it, so the manifest bytes are the same with or without one.
 
 **Kit releases**: `@agentkit/*` is accepted only with `provenance.provider
 = "kit"`, from a key scoped `releases:publish:@agentkit` whose user owns the
@@ -2267,4 +2315,5 @@ No explicit rate limiting at the API layer, except the release read API (300 req
 | `apps/web/app/routes/api.v1.release-state.ts` | Release and publisher state transitions (flagged) |
 | `apps/web/app/lib/releases/` | Release ingest, signing, scan, R2 and D1 writes; read access, rate limit and read handlers; state transitions (`release-transitions.ts`, `release-state-http.ts`) |
 | `apps/web/app/routes/api.admin.seed.ts` | Admin data seeding |
+| `apps/web/app/lib/compatibility/declared-compatibility.ts` | Declared compatibility column for listings and releases (parsing in `packages/contracts/src/compatibility/declared.ts`) |
 | `apps/web/app/routes/auth-catchall.tsx` | Better Auth handler |
