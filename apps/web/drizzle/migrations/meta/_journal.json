@@ -183,6 +183,13 @@
       "when": 1797092480390,
       "tag": "0025_admin_job_leases",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797093798764,
+      "tag": "0026_owner_audit_credential_kind",
+      "breakpoints": true
     }
   ]
 }

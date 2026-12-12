@@ -26,6 +26,7 @@
  */
 import { RELEASE_STATE_TRANSITIONS, isOpenPackageVisibility } from "@skillx/contracts";
 import type { ReleaseState } from "@skillx/contracts";
+import type { CredentialKind } from "~/lib/auth/scoped-viewer";
 import { notFound } from "./release-access";
 import { releaseError } from "./release-http";
 import { compareAndSet, recordAttempt } from "./release-state-cas";
@@ -50,11 +51,15 @@ const COMPOSITE_RELEASE_PATHS: Readonly<Record<string, readonly ReleaseState[]>>
 };
 
 /**
- * `admin` is the shared `ADMIN_SECRET` (no individual identity); `user` is a session or account API key;
- * `publisher_key` is a `releases:publish:@handle` credential (scoped key id, or `oidc:<jti>`), accepted
- * only by channel promotion.
+ * `admin` is the shared `ADMIN_SECRET` (no individual identity); `user` is a session, account API key or
+ * linked AgentKit token; `publisher_key` is a `releases:publish:@handle` credential (scoped key id,
+ * `oidc:<jti>` or `agentkit:<userId>`), accepted only by channel promotion. `credential` is recorded as
+ * the audit's `credential_kind`; it is required for `user`, so a new account caller cannot forget it.
  */
-export type TransitionActor = { kind: "admin"; id: "admin" } | { kind: "user"; id: string } | { kind: "publisher_key"; id: string };
+export type TransitionActor =
+  | { kind: "admin"; id: "admin" }
+  | { kind: "user"; id: string; credential: CredentialKind | null }
+  | { kind: "publisher_key"; id: string; credential?: CredentialKind | null };
 
 export interface TransitionInput<S extends string> {
   from: S;

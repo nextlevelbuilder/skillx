@@ -1,4 +1,5 @@
 import type { ActionFunctionArgs } from "react-router";
+import { agentKitResolver } from "~/lib/agentkit/bearer-credential";
 import { publishRelease } from "~/lib/releases/release-idempotency";
 import { notFoundResponse } from "~/lib/releases/release-http";
 import { releaseSubrequestBudget, releasesApiEnabled } from "~/lib/releases/release-limits";
@@ -29,5 +30,6 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
     loadSigner: () => loadRegistrySigner(env),
     subrequestBudget: releaseSubrequestBudget(env),
     tokenSecret: tokenSecret(env),
+    agentKit: agentKitResolver(env),
   });
 }

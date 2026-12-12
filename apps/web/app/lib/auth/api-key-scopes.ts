@@ -17,6 +17,12 @@
  *   the lock shows owned parent kits under handles the key holds no kit
  *   scope for as digest references only. Interactive review and public
  *   activation still need a web session.
+ * - `owner:manage:@<handle>`: token-only. Only a linked agentkit.best access
+ *   token holds it (translated from `skillx-kits:write`, see
+ *   lib/agentkit/bearer-credential.ts); it can never be minted as an API key
+ *   and is dropped from any stored key. It lets the owner yank or publish a
+ *   release (owner edges only), narrow package visibility, and soft-delete or
+ *   restore packages and personal kits under that handle.
  *
  * A scope never grants more than the key owner holds: every scoped request
  * still runs as the owner, through the same ownership and access rules.
@@ -24,6 +30,7 @@
 
 const RELEASE_PUBLISH_PREFIX = "releases:publish:@";
 const KITS_WRITE_PREFIX = "kits:write:@";
+const OWNER_MANAGE_PREFIX = "owner:manage:@";
 export const LIBRARY_READ_SCOPE = "library:read";
 const HANDLE_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const MAX_KEY_SCOPES = 8;
@@ -52,6 +59,16 @@ export function kitsWriteHandle(scope: string): string | null {
   return handleAfter(KITS_WRITE_PREFIX, scope);
 }
 
+export function ownerManageScope(handle: string): string {
+  return `${OWNER_MANAGE_PREFIX}${handle}`;
+}
+
+/** True when a credential holds any `owner:manage:@<handle>` scope (the handle is checked later). */
+export const grantsAnyOwnerManage = (scopes: readonly string[]): boolean => scopes.some((scope) => handleAfter(OWNER_MANAGE_PREFIX, scope) !== null);
+
+/** A token-only scope: never stored on an API key, never honoured from one. */
+const isTokenOnlyScope = (scope: string): boolean => scope.startsWith("owner:manage:");
+
 /** The scopes accepted by the release read API. */
 export const grantsLibraryRead = (scopes: readonly string[]): boolean => scopes.includes(LIBRARY_READ_SCOPE);
 
@@ -63,13 +80,14 @@ export const grantsAnyKitWrite = (scopes: readonly string[]): boolean => scopes.
 
 /**
  * Parses a stored `scopes` column. NULL means a legacy unscoped key. A value
- * that is not a JSON array of strings grants nothing (fail closed).
+ * that is not a JSON array of strings grants nothing (fail closed), and a
+ * token-only scope in it is dropped.
  */
 export function parseStoredScopes(raw: string | null | undefined): string[] | null {
   if (raw === null || raw === undefined) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.every((s) => typeof s === "string") ? (parsed as string[]) : [];
+    return Array.isArray(parsed) && parsed.every((s) => typeof s === "string") ? (parsed as string[]).filter((s) => !isTokenOnlyScope(s)) : [];
   } catch {
     return [];
   }
@@ -88,6 +106,7 @@ export function normalizeRequestedScopes(input: unknown): { scopes: string[]; ha
   const handles = new Set<string>();
   for (const scope of scopes) {
     if (scope === LIBRARY_READ_SCOPE) continue;
+    if (isTokenOnlyScope(scope)) throw new Error(`${JSON.stringify(scope)} is held only by a linked AgentKit access token and cannot be granted to an API key`);
     const handle = releasePublishHandle(scope) ?? kitsWriteHandle(scope);
     if (handle === null) {
       throw new Error(`unsupported scope ${JSON.stringify(scope)}; expected releases:publish:@<handle>, kits:write:@<handle> or ${LIBRARY_READ_SCOPE}`);

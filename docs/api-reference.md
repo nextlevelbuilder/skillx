@@ -24,7 +24,7 @@ Generate keys via `POST /api/user/api-keys` (requires session auth).
 
 ### AgentKit access token (flag `SKILLX_AGENTKIT_IDENTITY`)
 
-A SkillX account linked to an agentkit.best account (Settings → "Link with AgentKit") can call the scoped-credential routes (`/api/v1/library`, release reads, `/api/v1/kits/...`) with an agentkit.best access token instead of a SkillX key. There is no SkillX token-exchange endpoint: the client (ak CLI, AgentKit Desktop) asks the agentkit.best AS for a token with `resource=https://skillx.sh/api` and sends it as is:
+A SkillX account linked to an agentkit.best account (Settings → "Link with AgentKit") can call the scoped-credential routes (`/api/v1/library`, release reads, `/api/v1/kits/...`, release publish and promote, and the owner actions below) with an agentkit.best access token instead of a SkillX key. There is no SkillX token-exchange endpoint: the client (ak CLI, AgentKit Desktop) asks the agentkit.best AS for a token with `resource=https://skillx.sh/api` and sends it as is:
 
 ```
 Authorization: Bearer <agentkit.best at+jwt>
@@ -35,7 +35,9 @@ SkillX verifies it locally against `https://agentkit.best/.well-known/jwks.json`
 | AgentKit scope | SkillX scope |
 |----------------|--------------|
 | `skillx-kits:read` | `library:read` |
-| `skillx-kits:write` | `kits:write:@<handle>` for each active publisher the account owns |
+| `skillx-kits:write` | `kits:write:@<handle>` for each active publisher the account owns; and for each such personal handle (never `@agentkit`, the kit-content publisher) `releases:publish:@<handle>` and the token-only `owner:manage:@<handle>` |
+
+With `releases:publish:@<handle>` the token publishes releases and promotes them (promotions only), exactly like a scoped publish key; a publish credential is recorded as `agentkit:<userId>` where a key records its id. With `owner:manage:@<handle>` it acts as the package owner on [Changing release and publisher state](#changing-release-and-publisher-state) and [Managing packages and kits (owner)](#managing-packages-and-kits-owner) for that handle: yank or publish a release (owner edges only), narrow package visibility, and soft-delete or restore packages and personal kits. Unyank, widening visibility (a token is never an interactive session: `403 visibility.approval_required`) and every admin-only action stay unavailable; a package or kit under another handle answers `403 auth.scope_missing` before any lookup. `owner:manage` can never be minted as an API key (`400`), and a stored key that carries it has the scope dropped, so it keeps the scoped-key `401` on those routes.
 
 A route that accepts none of the translated scopes answers `401 invalid_api_key`, like a scoped key. Other failures:
 
@@ -1063,8 +1065,9 @@ Clients normally call it through `skillx release publish` (or the
 `skillx release pack`.
 
 **Auth**: `Authorization: Bearer sx_...`, a scoped API key holding
-`releases:publish:@{publisher}` whose user owns the active publisher.
-Unscoped keys are rejected (`auth.scope_missing`).
+`releases:publish:@{publisher}` whose user owns the active publisher, or
+(flag `SKILLX_AGENTKIT_IDENTITY`) a linked AgentKit access token whose
+translated scopes hold it. Unscoped keys are rejected (`auth.scope_missing`).
 
 **Request**:
 
@@ -1639,8 +1642,11 @@ audit and never published; the signed status carries a fixed reason code.
 pattern; a present but wrong or unconfigured secret is `401
 invalid_admin_secret`, never a fall back). Otherwise the caller is the read
 API viewer: `Authorization: Bearer sx_...` with an unscoped account key, or
-the web session. Scoped `releases:publish:@handle` keys are publish-only and
-answer `401 invalid_api_key`, so a leaked CI publish key cannot yank. A
+the web session. Scoped keys (`releases:publish:@handle` included) answer `401
+invalid_api_key`, so a leaked CI publish key cannot yank. On the release route a
+linked AgentKit access token holding `owner:manage:@{publisher}` acts as the
+owner (owner edges only; another handle is `403 auth.scope_missing`); see
+[AgentKit access token](#agentkit-access-token-flag-skillx_agentkit_identity). A
 web-session request (no `Authorization`, no `X-Admin-Secret`) must come from the
 site's own origin, or it is `403 cross_origin` before the session is read.
 
@@ -1776,8 +1782,10 @@ no-store`; errors use the usual `{"error": {"code", "message"}}` envelope.
 
 **Callers.** Resolved as for state changes: a web session from another origin
 is `403 cross_origin` before anything else; then the admin secret, an
-unscoped API key or the session. Scoped keys (publish, `library:read`,
-`kits:write`) are refused (`401`). Anyone but the owner gets `404 not_found`,
+unscoped API key, the session, or a linked AgentKit access token holding
+`owner:manage:@{handle}` for the subject's handle (another handle: `403
+auth.scope_missing`; the token can never widen visibility). Scoped keys
+(publish, `library:read`, `kits:write`) are refused (`401`). Anyone but the owner gets `404 not_found`,
 so the endpoints do not disclose existence;
 the owner of a suspended or revoked publisher gets `403 publisher_revoked`.
 The admin may delete and restore, never change visibility (`403
@@ -1816,14 +1824,18 @@ Every change writes one row to the append-only `package_audit` table
 (migration `0022_creator_dashboard`, triggers refuse `UPDATE` and `DELETE`):
 `subject_kind` (`package` or `kit`), `subject_id`, `subject_name`,
 `actor_kind`, `actor_id`, `action` (`visibility`, `delete`, `restore`),
-`from_value`, `to_value`, `created_at`. The write and its audit row commit in
+`from_value`, `to_value`, `created_at`, and `credential_kind` (migration
+`0026_owner_audit_credential_kind`): how an account actor authenticated,
+`session`, `api_key` or `agentkit_token` (a linked AgentKit access token);
+NULL for the admin and for rows written before 0026. `actor_kind` stays
+`user` for every account credential. The write and its audit row commit in
 one batch under the same guard, so a lost race writes neither (`409`).
 
 | Status | Codes |
 |--------|-------|
 | 400 | `invalid_request` (body, unknown member, `from` equal to `to`), `identity.invalid` |
 | 401 | `auth.required`, `invalid_api_key`, `invalid_admin_secret`, scoped keys |
-| 403 | `cross_origin`, `visibility.approval_required`, `visibility.owner_only`, `publisher_revoked`, `restore.admin_deleted` |
+| 403 | `cross_origin`, `auth.scope_missing` (AgentKit token for another handle), `visibility.approval_required`, `visibility.owner_only`, `publisher_revoked`, `restore.admin_deleted` |
 | 404 | `not_found`, `kit.api_disabled` |
 | 409 | `visibility_conflict`, `package.deleted`, `package.not_deleted`, `package.state_conflict`, `kit.deleted`, `kit.not_deleted`, `kit.state_conflict` |
 | 410 | `restore_window_expired` |
@@ -1884,7 +1896,9 @@ while the write limiter is missing or failing).
 `release_state_audit`: `id`, `subject_kind` (`release` or `publisher`),
 `subject_id`, `actor_kind` (`admin` or `user`), `actor_id`, `from_state`
 (`none` for a publisher creation), `to_state`, `outcome`, `reason`,
-`created_at`, index
+`created_at`, `credential_kind` (added by `0026_owner_audit_credential_kind`:
+`session`, `api_key` or `agentkit_token` for an account or publish-key actor;
+NULL for the admin, an OIDC publish token and rows before 0026), index
 `idx_release_state_audit_subject`, and triggers
 `release_state_audit_no_update` / `release_state_audit_no_delete`. No foreign
 keys, so the history outlives its subject. Additive; the header rollback drops
@@ -1914,7 +1928,7 @@ digest, files, artifact) never send that header; see the
 
 | Caller | May |
 |--------|-----|
-| Scoped key `releases:publish:@publisher`, or an `sxo_` OIDC publish token | promote only (`alpha` → `beta` → `stable`); demotion is `403 promote.demotion_forbidden` |
+| Scoped key `releases:publish:@publisher`, an `sxo_` OIDC publish token, or a linked AgentKit access token holding that scope | promote only (`alpha` → `beta` → `stable`); demotion is `403 promote.demotion_forbidden` |
 | Package owner (session or unscoped API key) | any move |
 | Admin (`X-Admin-Secret`) | any move |
 

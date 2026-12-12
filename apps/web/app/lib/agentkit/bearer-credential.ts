@@ -5,12 +5,15 @@
  * the AS scopes, so every route keeps its scoped-key rules:
  *
  * - `skillx-kits:read`  → `library:read`
- * - `skillx-kits:write` → `kits:write:@<handle>` for each active publisher the account owns
+ * - `skillx-kits:write` → `kits:write:@<handle>` for each active publisher the account owns,
+ *   and for each such personal handle (never the `@agentkit` kit-content publisher)
+ *   `releases:publish:@<handle>` (publish and promote, like a scoped publish key) and the
+ *   token-only `owner:manage:@<handle>` (owner actions, see lib/releases/release-state-http.ts)
  */
-import { LIBRARY_READ_SCOPE, kitsWriteScope } from "~/lib/auth/api-key-scopes";
+import { LIBRARY_READ_SCOPE, kitsWriteScope, ownerManageScope, releasePublishScope } from "~/lib/auth/api-key-scopes";
 import { releaseError } from "~/lib/releases/release-http";
 import { InvalidAccessTokenError, verifyAccessToken } from "./access-token";
-import { SKILLX_KITS_READ, SKILLX_KITS_WRITE, agentKitIssuer, linkSettingsUrl } from "./agentkit-config";
+import { SKILLX_KITS_READ, SKILLX_KITS_WRITE, agentKitIdentityEnabled, agentKitIssuer, linkSettingsUrl } from "./agentkit-config";
 import { ensureLinkLive, LinkUnavailableError } from "./link-liveness";
 import type { LinkEnv } from "./link-liveness";
 import { linkOfSubject } from "./link-store";
@@ -20,18 +23,33 @@ export interface AgentKitCredential {
   scopes: string[];
 }
 
-async function ownedHandles(db: D1Database, userId: string): Promise<string[]> {
+/** Resolves a bearer access token to its linked account, or throws the bearer's 401/403/503. */
+export type AgentKitResolver = (token: string) => Promise<AgentKitCredential>;
+
+/** The publisher reserved for AgentKit kit content; a token never publishes or manages under it. */
+export const AGENTKIT_PUBLISHER_HANDLE = "agentkit";
+
+async function ownedPublishers(db: D1Database, userId: string): Promise<Array<{ handle: string; state: string }>> {
   const { results } = await db
-    .prepare("SELECT handle FROM publishers WHERE owner_user_id = ? AND state = 'active' ORDER BY handle")
+    .prepare("SELECT handle, state FROM publishers WHERE owner_user_id = ? ORDER BY handle")
     .bind(userId)
-    .all<{ handle: string }>();
-  return results.map((row) => row.handle);
+    .all<{ handle: string; state: string }>();
+  return results;
 }
 
 export async function skillxScopesFor(db: D1Database, userId: string, granted: readonly string[]): Promise<string[]> {
   const scopes: string[] = [];
   if (granted.includes(SKILLX_KITS_READ)) scopes.push(LIBRARY_READ_SCOPE);
-  if (granted.includes(SKILLX_KITS_WRITE)) scopes.push(...(await ownedHandles(db, userId)).map(kitsWriteScope));
+  if (granted.includes(SKILLX_KITS_WRITE)) {
+    const publishers = await ownedPublishers(db, userId);
+    scopes.push(...publishers.filter((p) => p.state === "active").map((p) => kitsWriteScope(p.handle)));
+    // Publish and manage scopes follow ownership, not state: the routes' own publisher-state
+    // checks then refuse a suspended or revoked handle with their documented codes
+    // (`publisher.inactive`, `publisher_revoked`) instead of a misleading `auth.scope_missing`.
+    for (const { handle } of publishers.filter((p) => p.handle !== AGENTKIT_PUBLISHER_HANDLE)) {
+      scopes.push(releasePublishScope(handle), ownerManageScope(handle));
+    }
+  }
   return scopes;
 }
 
@@ -57,4 +75,9 @@ export async function resolveAgentKitBearer(env: LinkEnv, token: string, fetcher
     throw error;
   }
   return { userId: link.userId, scopes: await skillxScopesFor(env.DB, link.userId, claims.scopes) };
+}
+
+/** The resolver of linked AgentKit bearer tokens, or null while `SKILLX_AGENTKIT_IDENTITY` is off. */
+export function agentKitResolver(env: LinkEnv): AgentKitResolver | null {
+  return agentKitIdentityEnabled(env) ? (token) => resolveAgentKitBearer(env, token) : null;
 }
