@@ -7,9 +7,7 @@ Hybrid search engine combining keyword (FTS5/BM25) and semantic (vector/cosine) 
 ```
 Query
   │
-  ├── Alias expansion (k8s→kubernetes, etc.)
-  │
-  ├── Prefix wildcards (term → term*)
+  ├── toFts5Query (term → term*, a-b → "a b", operators defused)
   │
   ├──► FTS5 Search (weighted BM25 + pre-filters)
   │         │
@@ -37,10 +35,14 @@ Query
 
 ### Stage 0: Query Preprocessing
 
-Before retrieval, the query goes through two transformations:
+Before keyword retrieval, `toFts5Query` turns the query into an FTS5 MATCH string:
 
-1. **Alias expansion**: Common abbreviations expanded via OR-join. Example: `k8s deploy` → `(kubernetes OR k8s) deploy`. Map of ~30 entries in `query-aliases.ts`.
-2. **Prefix wildcards**: Each term gets a `*` suffix for partial matching. Example: `deploy` → `deploy*` (matches deploy, deployment, deployer). FTS5 operators (OR, AND, NOT) and parentheses preserved.
+1. **Prefix wildcards**: each word becomes an OR-joined prefix term. Example: `deploy tool` → `deploy* OR tool*` (matches deploy, deployment, deployer).
+2. **Punctuation splits, it does not glue**: a word with inner punctuation becomes a phrase matching how the `unicode61` tokenizer indexed it. Example: `end-to-end` → `"end to end"`, `node.js` → `"node js"`.
+3. **Any script**: letters and digits in every script are kept (`kiểm thử`, `テスト` reach FTS).
+4. **No FTS5 syntax from users**: terms are lowercased, so `AND`, `OR`, `NOT` and `NEAR` are plain words; only letters, digits and the phrase quotes reach MATCH. Duplicates and single ASCII characters are dropped, and at most 16 terms are used.
+
+`query-aliases.ts` holds an abbreviation map (`k8s` → `kubernetes`), but no retrieval path calls `expandAliases` today; synonyms are left to vector search.
 
 **Source**: `apps/web/app/lib/search/query-aliases.ts`, `apps/web/app/lib/search/fts5-search.ts`
 
@@ -54,7 +56,7 @@ FTS5 and vector search run concurrently via `Promise.all()`. Filters (category, 
 - **Ranking**: Weighted BM25 — `bm25(skills_fts, 10.0, 5.0, 1.0)` (name 10x, description 5x, content 1x)
 - **Indexed fields**: Skill name, description, content (via `skills_fts` virtual table joined to `skills` on rowid)
 - **Pre-filters**: Optional `category` and `is_paid` in SQL WHERE clause (parameterized)
-- **Query sanitization**: Strips non-alphanumeric/whitespace chars to prevent FTS5 injection
+- **Query sanitization**: `toFts5Query` (Stage 0); an empty result skips the keyword lane instead of sending an empty MATCH
 - **Output**: List of `{ skill_id, bm25_score, rank }` ordered by weighted BM25 relevance
 
 **Source**: `apps/web/app/lib/search/fts5-search.ts`
