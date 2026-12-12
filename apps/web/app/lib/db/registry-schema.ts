@@ -105,7 +105,7 @@ export const releaseStateAudit = sqliteTable(
     reason: text("reason"),
     created_at: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     // How an account actor authenticated: session | api_key | agentkit_token. NULL for the admin, an
-    // OIDC publish token, and every row written before migration 0025.
+    // OIDC publish token, and every row written before migration 0026.
     credential_kind: text("credential_kind"),
   },
   (table) => [index("idx_release_state_audit_subject").on(table.subject_kind, table.subject_id, table.created_at)]
@@ -128,7 +128,7 @@ export const packageAudit = sqliteTable(
     to_value: text("to_value"),
     created_at: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     // How the owner authenticated: session | api_key | agentkit_token. NULL for the admin and every
-    // row written before migration 0025.
+    // row written before migration 0026.
     credential_kind: text("credential_kind"),
   },
   (table) => [index("idx_package_audit_subject").on(table.subject_id, table.created_at)]

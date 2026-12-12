@@ -105,5 +105,5 @@ export async function resolveRequestCredential(
  */
 export function requireScope(credential: Pick<RequestCredential, "scopes">, scopes: readonly string[]): void {
   if (credential.scopes === null || scopes.some((scope) => credential.scopes!.includes(scope))) return;
-  throw releaseError(403, "auth.scope_missing", `this API key does not hold the ${scopes.join(" or ")} scope`);
+  throw releaseError(403, "auth.scope_missing", `this credential does not hold the ${scopes.join(" or ")} scope`);
 }

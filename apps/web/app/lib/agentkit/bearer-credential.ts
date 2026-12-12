@@ -29,21 +29,26 @@ export type AgentKitResolver = (token: string) => Promise<AgentKitCredential>;
 /** The publisher reserved for AgentKit kit content; a token never publishes or manages under it. */
 export const AGENTKIT_PUBLISHER_HANDLE = "agentkit";
 
-async function ownedHandles(db: D1Database, userId: string): Promise<string[]> {
+async function ownedPublishers(db: D1Database, userId: string): Promise<Array<{ handle: string; state: string }>> {
   const { results } = await db
-    .prepare("SELECT handle FROM publishers WHERE owner_user_id = ? AND state = 'active' ORDER BY handle")
+    .prepare("SELECT handle, state FROM publishers WHERE owner_user_id = ? ORDER BY handle")
     .bind(userId)
-    .all<{ handle: string }>();
-  return results.map((row) => row.handle);
+    .all<{ handle: string; state: string }>();
+  return results;
 }
 
 export async function skillxScopesFor(db: D1Database, userId: string, granted: readonly string[]): Promise<string[]> {
   const scopes: string[] = [];
   if (granted.includes(SKILLX_KITS_READ)) scopes.push(LIBRARY_READ_SCOPE);
   if (granted.includes(SKILLX_KITS_WRITE)) {
-    const handles = await ownedHandles(db, userId);
-    scopes.push(...handles.map(kitsWriteScope));
-    for (const handle of handles.filter((h) => h !== AGENTKIT_PUBLISHER_HANDLE)) scopes.push(releasePublishScope(handle), ownerManageScope(handle));
+    const publishers = await ownedPublishers(db, userId);
+    scopes.push(...publishers.filter((p) => p.state === "active").map((p) => kitsWriteScope(p.handle)));
+    // Publish and manage scopes follow ownership, not state: the routes' own publisher-state
+    // checks then refuse a suspended or revoked handle with their documented codes
+    // (`publisher.inactive`, `publisher_revoked`) instead of a misleading `auth.scope_missing`.
+    for (const { handle } of publishers.filter((p) => p.handle !== AGENTKIT_PUBLISHER_HANDLE)) {
+      scopes.push(releasePublishScope(handle), ownerManageScope(handle));
+    }
   }
   return scopes;
 }

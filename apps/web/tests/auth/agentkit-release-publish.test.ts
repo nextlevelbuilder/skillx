@@ -50,6 +50,14 @@ describe("release publish with a linked AgentKit token", () => {
     expect(h.releaseRows()).toEqual([]);
   });
 
+  it("answers the publisher-state code, not scope_missing, for an owned but suspended handle", async () => {
+    h.d1.raw.prepare("UPDATE publishers SET state = 'suspended' WHERE handle = 'alpha'").run();
+    const res = await upload("@alpha/demo", await token());
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).not.toBe("auth.scope_missing");
+    expect(h.releaseRows()).toEqual([]);
+  });
+
   it("is refused as an invalid key while the identity flag is off", async () => {
     expect(await upload("@alpha/demo", await token(), false)).toMatchObject({ status: 401, body: { error: { code: "auth.invalid_key" } } });
   });
