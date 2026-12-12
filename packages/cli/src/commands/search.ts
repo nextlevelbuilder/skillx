@@ -3,7 +3,7 @@ import chalk from 'chalk';
 import { searchSkills } from '../lib/search-api.js';
 import type { CompatibilityFilterReport, SearchResult } from '../lib/search-api.js';
 import { runCommand } from '../lib/run-command.js';
-import { resolveAndUseSkill } from './use.js';
+import { resolveAndUseSearchHit } from './use.js';
 
 interface SearchOptions {
   use?: boolean;
@@ -66,7 +66,7 @@ export const searchCommand = new Command('search')
         if (!options.use || !top) return renderResults(page, options.compatible);
         // `--use` continues into `use` with the top hit; it is a human convenience.
         console.log(chalk.dim(`Top result for "${query}": ${chalk.cyan(`${top.author}/${top.name}`)}\n`));
-        await resolveAndUseSkill(`${top.author}/${top.name}`, { raw: false });
+        await resolveAndUseSearchHit(top, { raw: false });
       },
     ),
   );

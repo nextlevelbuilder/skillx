@@ -2,7 +2,8 @@ import { Command } from 'commander';
 import chalk from 'chalk';
 import { runCommand } from '../lib/run-command.js';
 import { CliError } from '../lib/output.js';
-import { resolveSkill, type ResolvedSkill } from '../lib/skill-resolver.js';
+import { resolveSearchHit, resolveSkill, type ResolvedSkill } from '../lib/skill-resolver.js';
+import type { SearchResult } from '../lib/search-api.js';
 import { isCatalogSlug } from '../lib/slug-charset.js';
 import { discoveryOnlyNotice, displaySkill, trackInstall, type DisplayOptions } from './use-display.js';
 
@@ -81,9 +82,17 @@ export function toUsePayload(resolved: ResolvedSkill) {
   };
 }
 
-/** Resolve identifier and display the skill. Exported for use by search --use. */
+/** Resolve identifier and display the skill. */
 export async function resolveAndUseSkill(identifier: string, options: DisplayOptions): Promise<void> {
   renderResolved(requireMatch(await resolveSkill(identifier)), options);
+}
+
+/** Resolve a search hit by its exact slug and display it. Used by `search --use`. */
+export async function resolveAndUseSearchHit(
+  hit: Pick<SearchResult, 'slug' | 'author' | 'name'>,
+  options: DisplayOptions,
+): Promise<void> {
+  renderResolved(requireMatch(await resolveSearchHit(hit)), options);
 }
 
 export const useCommand = new Command('use')

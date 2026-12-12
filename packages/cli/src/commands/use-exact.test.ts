@@ -25,7 +25,7 @@ beforeEach(() => {
   requested = [];
   routes = {
     // Present so a fallback, if one ran, would succeed instead of failing silently.
-    'POST /api/search': () => json({ results: [{ slug: 'other-skill', name: 'other', author: 'someone' }] }),
+    'POST /api/search': () => json({ results: [{ slug: 'someone-other', name: 'other', author: 'someone' }] }),
     'POST /api/skills/register': () => json({ skill: { ...skill, slug: 'other-skill' }, created: true }),
   };
   vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => void out.push(args.join(' ')));
@@ -183,12 +183,37 @@ describe('skillx use without --exact', () => {
   });
 });
 
-describe('skillx search --use', () => {
-  it('shows the top hit resolved to its catalog slug', async () => {
-    routes['GET /api/skills/someone-other'] = () => json({ skill: { ...skill, slug: 'someone-other' } });
+describe('search hits resolve by their own slug', () => {
+  const suffixed = { slug: 'someone-other-a1b2c3d4', name: 'other', author: 'someone' };
+  beforeEach(() => {
+    routes['POST /api/search'] = () => json({ results: [suffixed] });
+    routes['GET /api/skills/someone-other-a1b2c3d4'] = () =>
+      json({ skill: { ...skill, slug: 'someone-other-a1b2c3d4', content: '# Suffixed listing' } });
+    routes['GET /api/skills/someone-other'] = () =>
+      json({ skill: { ...skill, slug: 'someone-other', content: '# Unsuffixed listing' } });
+  });
+
+  it('search --use shows the selected suffixed listing, not the rebuilt author-name slug', async () => {
     await runSearch('other', '--use');
     expect(process.exitCode).toBe(0);
+    expect(requested).toContain('GET /api/skills/someone-other-a1b2c3d4');
+    expect(requested).not.toContain('GET /api/skills/someone-other');
     expect(out.join('\n')).toContain('Top result for "other": someone/other');
-    expect(out.join('\n')).toContain('https://skillx.sh/skills/someone-other');
+    expect(out.join('\n')).toContain('https://skillx.sh/skills/someone-other-a1b2c3d4');
+  });
+
+  it('use --search resolves the top hit by its own slug', async () => {
+    await runUse('other', '--search', '--json');
+    expect(requested).toContain('GET /api/skills/someone-other-a1b2c3d4');
+    expect(requested).not.toContain('GET /api/skills/someone-other');
+    expect(envelope().data?.skill.slug).toBe('someone-other-a1b2c3d4');
+  });
+
+  it('a search hit that disappeared is a miss, never a register or another listing', async () => {
+    delete routes['GET /api/skills/someone-other-a1b2c3d4'];
+    await runUse('other', '--search', '--json');
+    expect(requested).not.toContain('GET /api/skills/someone-other');
+    expect(requested).not.toContain('POST /api/skills/register');
+    expect(envelope().ok).toBe(false);
   });
 });
