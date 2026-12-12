@@ -10,7 +10,9 @@
  * - single-line, bounded version ranges, scopes and capability names;
  * - a bounded number of runtimes and list entries, and a bounded total size
  *   well under D1's 100 KB statement limit;
- * - no prototype-polluting keys anywhere in the value.
+ * - no prototype-polluting keys anywhere in the value;
+ * - only the documented fields (`status`, `versions`, `scopes`, `requires`,
+ *   and `{capability, optional}` requirements), so no free text rides along.
  * A declaration outside any bound is refused whole (stored as NULL, `unknown`).
  */
 
@@ -33,6 +35,10 @@ const VERSION_RANGE = /^[0-9A-Za-z .+\-<>=~^*|]+$/;
 /** A scope or capability name: printable ASCII on one line, no spaces. */
 const NAME_TEXT = /^[\x21-\x7e]+$/;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const RUNTIME_FIELDS = new Set(["status", "versions", "scopes", "requires"]);
+const REQUIREMENT_FIELDS = new Set(["capability", "optional"]);
+
+const onlyFields = (value: object, allowed: Set<string>) => Object.keys(value).every((key) => allowed.has(key));
 
 export function isCompatibilityRuntimeId(value: string): boolean {
   return COMPATIBILITY_RUNTIME_ID.test(value);
@@ -48,7 +54,9 @@ function boundedList(value: unknown, entryOk: (entry: unknown) => boolean): bool
 
 function requirementOk(entry: unknown): boolean {
   if (typeof entry === "string") return boundedText(entry, NAME_TEXT);
-  return typeof entry === "object" && entry !== null && boundedText((entry as { capability?: unknown }).capability, NAME_TEXT);
+  if (typeof entry !== "object" || entry === null || !onlyFields(entry, REQUIREMENT_FIELDS)) return false;
+  const { capability, optional } = entry as { capability?: unknown; optional?: unknown };
+  return boundedText(capability, NAME_TEXT) && (optional === undefined || typeof optional === "boolean");
 }
 
 /** True when no object anywhere in `value` carries a prototype-polluting key. */
@@ -68,6 +76,7 @@ export function withinDeclarationBounds(declaration: Record<string, unknown>): b
   for (const runtime of runtimes) {
     if (!isCompatibilityRuntimeId(runtime)) return false;
     const entry = declaration[runtime] as Record<string, unknown>;
+    if (!onlyFields(entry, RUNTIME_FIELDS)) return false;
     if (entry.versions !== undefined && !boundedText(entry.versions, VERSION_RANGE)) return false;
     if (!boundedList(entry.scopes, (scope) => boundedText(scope, NAME_TEXT))) return false;
     if (!boundedList(entry.requires, requirementOk)) return false;

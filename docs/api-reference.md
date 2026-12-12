@@ -855,8 +855,11 @@ and a declaration outside a bound is NULL the same way: runtime ids follow the
 runtime-id grammar the `compatible`/`target` filters use (a lowercase slug such
 as `claude-code`), at most 32 runtimes, `versions` one line of semver range
 characters of at most 128, at most 32 `scopes`/`requires` entries of at most
-128 printable ASCII characters without spaces, no `__proto__`/`constructor`/`prototype` key, and at
-most 16 KiB of JSON. A SKILL.md frontmatter block over 64 KiB, or a duplicated
+128 printable ASCII characters without spaces, only the documented fields
+(`status`, `versions`, `scopes`, `requires`, and `{capability, optional}` with a
+boolean `optional`), no `__proto__`/`constructor`/`prototype` key, and at
+most 16 KiB of JSON. A SKILL.md frontmatter block over 64 KiB (line endings
+normalized to LF first), or a duplicated
 `compatible`/`compatibility` key, is NULL without being read further; YAML
 aliases are refused inside the declaration and ignored elsewhere. Writes are idempotent: the same
 content always yields the same stored JSON. The `llms.txt` bodies are

@@ -81,6 +81,16 @@ describe("declarationFromFrontmatter on publisher-sized input", () => {
     expect(declarationFromFrontmatter(huge).declaration).toEqual({ agentkit: { status: "declared", versions: ">=1.0.0" }, codex: { status: "unsupported" } });
   });
 
+  it("does not count CRLF line endings towards the cap", () => {
+    const body = `${VALID}other:\n${manyKeys(6_000)}`;
+    const lf = md(body);
+    expect(lf.length).toBeLessThan(MAX_DECLARATION_FRONTMATTER_BYTES);
+    const crlf = lf.replace(/\n/g, "\r\n");
+    expect(crlf.length).toBeGreaterThan(MAX_DECLARATION_FRONTMATTER_BYTES);
+    expect(declarationFromFrontmatter(crlf).declaration).toEqual(declarationFromFrontmatter(lf).declaration);
+    expect(declarationFromFrontmatter(lf).declaration).not.toBeNull();
+  });
+
   it("does not mistake a cut-off line at the cap for the closing delimiter", () => {
     const text = `---\n${VALID}${"#".repeat(MAX_DECLARATION_FRONTMATTER_BYTES)}\n----- not a delimiter\n---\n`;
     expect(declarationFromFrontmatter(text)).toEqual({ present: true, declaration: null });

@@ -70,8 +70,11 @@ const FRONTMATTER_SCAN_CHARS = MAX_DECLARATION_FRONTMATTER_BYTES + 16;
  * opens a frontmatter that does not close within the cap, or `null` for none.
  * Only the head of the file is read, whatever its size.
  */
-function boundedFrontmatter(markdown: string): string | "oversize" | null {
-  if (markdown.length <= FRONTMATTER_SCAN_CHARS) return frontmatterBlock(markdown);
+function boundedFrontmatter(raw: string): string | "oversize" | null {
+  // Line endings do not count towards the cap: a CRLF file reads like its LF twin.
+  const truncated = raw.length > FRONTMATTER_SCAN_CHARS * 2;
+  const markdown = raw.slice(0, FRONTMATTER_SCAN_CHARS * 2).replace(/\r\n/g, "\n");
+  if (!truncated && markdown.length <= FRONTMATTER_SCAN_CHARS) return frontmatterBlock(markdown);
   // Drop the cut-off last line, so a longer line is never mistaken for the closing `---`.
   const head = markdown.slice(0, markdown.lastIndexOf("\n", FRONTMATTER_SCAN_CHARS) + 1);
   const block = frontmatterBlock(head);
