@@ -27,7 +27,9 @@
  */
 import { PACKAGE_NAME_PATTERN, RELEASE_DIGEST_PATTERN, RELEASE_VERSION_PATTERN, decidePayloadAccess, isOpenPackageVisibility } from "@skillx/contracts";
 import { ERROR_CODES } from "@skillx/skill-tree";
-import { kitEntitled } from "./kit-entitlement-sql";
+import { entitlementRequired } from "~/lib/agentkit/entitlement-lease";
+import type { LeasePackage } from "~/lib/agentkit/entitlement-lease";
+import { isKitPackage, kitEntitled, leaseEntitled } from "./kit-entitlement-sql";
 import { releaseError } from "./release-http";
 
 export type ServedReleaseState = "published" | "yanked" | "quarantined";
@@ -53,6 +55,8 @@ export interface ReleaseRowAccess extends ReadableRelease {
   entitled: boolean;
   /** The viewer owns the package's publisher. */
   owned: boolean;
+  /** An `@agentkit/*` kit package (`packages.kit` set). */
+  kitPackage: boolean;
   /** Some release of this tree, in any package, is quarantined. */
   treeQuarantined: boolean;
 }
@@ -99,14 +103,15 @@ export function parseReleaseVersion(raw: string | undefined): string {
  */
 const OWNED = `(pub.owner_user_id IS NOT NULL AND pub.owner_user_id <> '' AND pub.owner_user_id = ?)`;
 
-// `?` 1 to 3 are always the viewer subject ('' for anonymous, which matches no entitlement and no owner).
+// `?` 1, 2 and 4 are always the viewer subject ('' for anonymous, which matches no entitlement and no owner);
+// `?` 3 is the JSON package list of a verified entitlement lease ('[]' without one).
 const RELEASE_SELECT = `
   SELECT r.id, p.name, r.version, r.channel, r.release_state, r.release_digest, r.artifact_key, r.artifact_digest,
          r.artifact_size, r.signed_manifest_key, r.created_at, p.visibility, pub.state AS publisher_state,
          (EXISTS (SELECT 1 FROM entitlements e
                   WHERE e.subject_id = ? AND e.package_id = p.id AND e.revoked_at IS NULL
-                    AND (e.release_id IS NULL OR e.release_id = r.id)) OR ${kitEntitled("?")}) AS entitled,
-         ${OWNED} AS owned,
+                    AND (e.release_id IS NULL OR e.release_id = r.id)) OR ${kitEntitled("?")} OR ${leaseEntitled("?")}) AS entitled,
+         ${OWNED} AS owned, ${isKitPackage()} AS kit_package,
          EXISTS (SELECT 1 FROM package_releases q
                   WHERE q.release_digest = r.release_digest AND q.release_state = 'quarantined') AS tree_quarantined
     FROM package_releases r
@@ -131,6 +136,7 @@ interface ReleaseRowRaw {
   publisher_state: string;
   entitled: number;
   owned: number;
+  kit_package: number;
   tree_quarantined: number;
 }
 
@@ -151,14 +157,18 @@ function toRelease(row: ReleaseRowRaw): ReleaseRowAccess {
     publisherState: row.publisher_state,
     entitled: Number(row.entitled) === 1,
     owned: Number(row.owned) === 1,
+    kitPackage: Number(row.kit_package) === 1,
     treeQuarantined: Number(row.tree_quarantined) === 1,
   };
 }
 
-async function queryReleases(db: D1Database, where: string, userId: string | null, ...binds: unknown[]): Promise<ReleaseRowAccess[]> {
+/** The packages of a verified entitlement lease (`{id: kit, digest}`); null without one. */
+export type LeaseGrant = readonly LeasePackage[] | null;
+
+async function queryReleases(db: D1Database, where: string, userId: string | null, lease: LeaseGrant, ...binds: unknown[]): Promise<ReleaseRowAccess[]> {
   const { results } = await db
     .prepare(`${RELEASE_SELECT} AND ${where}`)
-    .bind(userId ?? "", userId ?? "", userId ?? "", ...binds)
+    .bind(userId ?? "", userId ?? "", JSON.stringify(lease ?? []), userId ?? "", ...binds)
     .all<ReleaseRowRaw>();
   return results.map(toRelease);
 }
@@ -187,10 +197,24 @@ function quarantined() {
   return releaseError(403, "release_quarantined", "this release is quarantined and cannot be downloaded");
 }
 
+/**
+ * The refusal of rows the viewer may not read: 404, as for an unknown
+ * release, except that a lease holder asking for an `@agentkit/*` kit release
+ * its lease does not cover is told so (403 `entitlement_required`); kit
+ * package names are public knowledge (the AgentKit kit catalog), so this
+ * reveals no private package.
+ */
+function unreadable(rows: readonly ReleaseRowAccess[], lease: LeaseGrant) {
+  if (lease === null || !rows.some((row) => row.kitPackage)) return notFound();
+  return entitlementRequired(
+    "the AgentKit lease does not name a kit release this release is bound to; request a lease for the kit and kit release digest listed in its kit binding",
+  );
+}
+
 /** Quarantine judges the bytes: any quarantined release of the tree blocks every release of it. */
 const isQuarantined = (row: ReleaseRowAccess) => row.state === "quarantined" || row.treeQuarantined;
 
-function strip({ publisherState: _p, entitled: _e, owned: _o, treeQuarantined: _q, ...release }: ReleaseRowAccess): ReadableRelease {
+function strip({ publisherState: _p, entitled: _e, owned: _o, kitPackage: _k, treeQuarantined: _q, ...release }: ReleaseRowAccess): ReadableRelease {
   return release;
 }
 
@@ -199,15 +223,28 @@ function strip({ publisherState: _p, entitled: _e, owned: _o, treeQuarantined: _
  * use (publisher state, tree quarantine), for the signed status endpoint.
  * Only unknown, unentitled and draft releases are null (404).
  */
-export async function findReleaseForStatus(db: D1Database, identity: string, version: string, userId: string | null): Promise<ReleaseRowAccess | null> {
-  const [row] = await queryReleases(db, "p.name = ? AND r.version = ?", userId, identity, version);
+export async function findReleaseForStatus(
+  db: D1Database,
+  identity: string,
+  version: string,
+  userId: string | null,
+  lease: LeaseGrant = null,
+): Promise<ReleaseRowAccess | null> {
+  const [row] = await queryReleases(db, "p.name = ? AND r.version = ?", userId, lease, identity, version);
   return row === undefined || !viewerMayRead(row, userId) ? null : row;
 }
 
 /** New resolution by version: only `published` is served. */
-export async function resolveReleaseByVersion(db: D1Database, identity: string, version: string, userId: string | null): Promise<ReadableRelease> {
-  const [row] = await queryReleases(db, "p.name = ? AND r.version = ?", userId, identity, version);
-  if (row === undefined || !viewerMayRead(row, userId)) throw notFound();
+export async function resolveReleaseByVersion(
+  db: D1Database,
+  identity: string,
+  version: string,
+  userId: string | null,
+  lease: LeaseGrant = null,
+): Promise<ReadableRelease> {
+  const [row] = await queryReleases(db, "p.name = ? AND r.version = ?", userId, lease, identity, version);
+  if (row === undefined) throw notFound();
+  if (!viewerMayRead(row, userId)) throw unreadable([row], lease);
   if (isQuarantined(row)) throw quarantined();
   if (row.publisherState !== "active") throw publisherRevoked();
   if (row.state === "yanked") throw releaseError(410, "release_yanked", `${identity}@${version} was yanked; pin it by digest or choose another version`);
@@ -234,14 +271,15 @@ export async function resolveReleaseByDigest(
   userId: string | null,
   version: string | null = null,
   identity: string | null = null,
+  lease: LeaseGrant = null,
 ): Promise<ReadableRelease> {
   const terms = ["r.release_digest = ?"];
   const binds: unknown[] = [releaseDigest];
   if (version !== null) terms.push("r.version = ?"), binds.push(version);
   if (identity !== null) terms.push("p.name = ?"), binds.push(identity);
-  const found = await queryReleases(db, `${terms.join(" AND ")} ${DIGEST_ORDER} LIMIT ?`, userId, ...binds, MAX_DIGEST_ROWS);
+  const found = await queryReleases(db, `${terms.join(" AND ")} ${DIGEST_ORDER} LIMIT ?`, userId, lease, ...binds, MAX_DIGEST_ROWS);
   const rows = found.filter((row) => viewerMayRead(row, userId));
-  if (rows.length === 0) throw notFound();
+  if (rows.length === 0) throw unreadable(found, lease);
   // Every row of one digest carries the same tree-wide flag, so the row bound cannot hide a quarantine.
   if (rows.some(isQuarantined)) throw quarantined();
   const active = rows.filter((row) => row.publisherState === "active");
@@ -340,6 +378,7 @@ export async function listPackageReleases(db: D1Database, identity: string, user
     db,
     "r.package_id = ? AND r.release_state IN ('published', 'yanked') ORDER BY r.created_at DESC, r.id LIMIT ?",
     userId,
+    null,
     pkg.id,
     MAX_LISTED_RELEASES,
   );

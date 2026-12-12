@@ -175,7 +175,7 @@ export async function readReleaseStatus(ctx: ReadContext, params: Record<string,
   const nowMs = (deps.now?.() ?? new Date()).getTime();
   // Every attempt re-reads the release, so a document is served only when it matches the state this request observed.
   for (let attempt = 0; attempt < MAX_ISSUE_ATTEMPTS; attempt++) {
-    const release = await findReleaseForStatus(ctx.db, identity, version, ctx.userId);
+    const release = await findReleaseForStatus(ctx.db, identity, version, ctx.userId, ctx.lease?.packages ?? null);
     if (release === null) throw notFound();
     const effective = effectiveStatus(release);
     const stored = await storedStatus(ctx.db, release.id);

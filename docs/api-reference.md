@@ -70,6 +70,65 @@ The paid foundation skills are mirrored as private kit releases `@agentkit/<x>`,
 
 A personal kit whose base is an `@agentkit/*` skill reports why the base cannot be loaded in its `kit.base_unavailable` message: `(missing)` when no such release is published yet, `(entitlement)` when it is published but the account may not read it (link AgentKit, or buy the kit). Any other package keeps the single not-found answer, so a private package's existence never shows.
 
+#### Entitlement leases for gateways (flag `SKILLX_AGENTKIT_LEASES`)
+
+An AgentKit MCP gateway that serves paid kit content on a person's behalf has
+no SkillX credential for that person. It reads with the person's AgentKit
+entitlement lease instead, issued by agentkit.best (`POST
+/api/agentkit/leases`, see ak-web `docs/features/agentkit-entitlement-leases.md`):
+
+```
+Authorization: AgentKit-Lease <lease jws>
+```
+
+The lease goes in `Authorization` because it is the request's credential:
+responses already vary on `Authorization`, shared caches do not store
+`Authorization` requests, and proxies and logs treat the header as secret. A
+request carries either a lease or a SkillX credential, never both.
+
+SkillX verifies the lease locally against `<AGENTKIT_ISSUER>/.well-known/jwks.json`
+(the same JWKS as access tokens): `alg` ES256, `typ` `agentkit-lease+jwt` (so
+neither an access token is a lease nor a lease an access token), `kid`, the
+signature, `iss`, `aud` equal to one of `SKILLX_LEASE_AUDIENCES` (exact match),
+`exp`, `iat` and `nbf` with a 30 s skew, `exp - iat` at most 24 h, a non-empty
+`sub` and `jti`, and 1 to 16 `packages` of `{id: <kit>, digest: sha256:<hex>}`.
+
+A valid lease reads an `@agentkit/*` kit release exactly when the release's
+[kit binding](#kit-bindings-skillxkit-bindingv1) lists one of its `{id,
+digest}` pairs, on: release manifests by version or digest, release status,
+files, artifacts, and signed download URLs (a URL minted under a lease
+carries the lease's packages instead of a viewer and expires no later than
+the lease). Everything else a lease reads as anonymous: public and unlisted
+releases as always, nothing private. Listings (`GET .../releases`) and the
+library are not lease-readable; find releases through the bindings endpoint.
+The lease never acts as a SkillX account and needs no link. Every answer read
+with a lease is `Cache-Control: private, no-store`; requests are rate-limited
+per lease subject.
+
+`GET /api/v1/agentkit/kit-releases/:kit/:digest/bindings` (lease required,
+naming exactly that `kit` + `digest`) answers `{kit, kitReleaseDigest,
+bindings: [{identity, version, releaseDigest, state, binding}]}` for published
+and yanked releases of live packages, by package name, at most 500. `binding`
+is the canonical JSON string of the signed document: verify it byte for byte
+with `verifyKitBinding` against the manifest you then read by
+`releaseDigest` (`?package=<identity>`) with the same lease.
+
+| Status | Code | Meaning |
+|--------|------|---------|
+| `403` | `entitlement_required` | The lease is invalid (signature, type, algorithm, issuer, audience, expiry, lifetime or package list; the message says which), or it does not name a kit release the requested `@agentkit/*` release is bound to (also a release without a binding). Request a lease for the kit and digest its binding lists |
+| `404` | `not_found` | A private release that is not an `@agentkit/*` kit package (existence is never revealed); the bindings endpoint while leases are off |
+| `401` | `invalid_api_key` | Leases are off (`SKILLX_AGENTKIT_LEASES` not `1`/`true`, or no `SKILLX_LEASE_AUDIENCES`): the scheme is an unknown credential, as before |
+| `503` | `agentkit_unavailable` | The JWKS cannot be read |
+
+Revocation: SkillX enforces the lease's signature, audience and `exp` on
+every request; it does not read the revocation list, which agentkit.best
+lists only to the gateway's own client (`GET /api/agentkit/leases/revoked`,
+audience-scoped). The gateway owns revocation: it polls that list and must
+stop presenting a lease once listed. A lease that leaks from the gateway stays
+usable at SkillX until its `exp`, so gateways should request short leases
+(`ttlSeconds`, 60 s to 24 h) for SkillX reads. The existing link entitlement
+(`agentkit_kits`) is unchanged.
+
 ---
 
 ## Endpoints
@@ -893,6 +952,36 @@ and report every v2 manifest, so every `@agentkit/*` release, as failed
 verification. Installing or verifying kit releases needs skillx-sh 0.7.0 or
 later.
 
+### Kit bindings (`skillx.kit-binding/v1`)
+
+An AgentKit entitlement lease names packages as `{id, digest}`: the
+agentkit.best registry kit ID (`engineer`) and the `sha256` of one of its kit
+releases. A SkillX release manifest names neither, so for each kit release
+published with `kitReleaseDigests` the registry signs a separate document with
+the release key (same canonical JSON and Ed25519 rules as the manifest). It is
+separate, not a manifest member, because the SkillX and AgentKit CLIs verify
+manifests against a closed member set: a new member would make every existing
+verifier refuse new kit releases. Source:
+`packages/contracts/src/kit-binding.ts`; golden vectors:
+`packages/contracts/src/fixtures/kit-binding-v1.json` (same test key as the
+release vectors).
+
+| Member | Rule |
+|--------|------|
+| `schemaVersion` | `skillx.kit-binding/v1` |
+| `identity`, `version`, `releaseDigest` | equal to the release manifest's |
+| `manifestDigest` | `releaseManifestDigest` of the signed manifest (names exactly one release) |
+| `kit` | the kit of the manifest's signed `sourceProvenance.path` (`kits/<kit>/skills/<dir>`); the manifest must be a v2 kit release |
+| `kitReleaseDigests` | 1 to 64 `sha256:<64 lowercase hex>`, unique, sorted |
+| `issuedAt` | the manifest `createdAt` |
+| `keyId`, `signatureAlgorithm`, `signature` | as in the manifest |
+
+`verifyKitBinding(bytes, keys, {manifest})` checks, in order: canonical bytes
+(`kit_binding.non_canonical`), structure, identity, version, tree and manifest
+digest (`kit_binding.manifest_mismatch`), the kit (`kit_binding.kit_mismatch`),
+then the signature. A lease package covers the release exactly when its `id`
+equals `kit` and its `digest` is listed (`kitBindingCovers`).
+
 ### Signature bytes
 
 The signature covers the UTF-8 bytes of the canonical JSON of the manifest
@@ -1085,8 +1174,9 @@ translated scopes hold it. Unscoped keys are rejected (`auth.scope_missing`).
   `declaredScripts` (packaged paths) and `provenance` (`null`,
   `{"provider": "skillx"}`, or `{"provider": "kit", "origin":
   "remote-signed" | "local-dev"}`) and `visibility` (`public`, `unlisted`
-  or `private`; any other value is `400 release.invalid_metadata`). Unknown members are
-  rejected.
+  or `private`; any other value is `400 release.invalid_metadata`) and, for a
+  kit release only, `kitReleaseDigests` (see [Kit bindings](#kit-bindings-skillxkit-bindingv1)).
+  Unknown members are rejected.
   `sourceProvenance` is asserted by the publisher and not verified (GitHub
   OIDC is a follow-up); the registry signature covers it but does not vouch
   for it.
@@ -1101,6 +1191,21 @@ with `ak-` (`400 identity.invalid`): AgentKit maps the kit skill directory
 release without it is signed as `skillx.release/v1`. Republishing an existing
 kit version with the same tree but a different `origin` is `409
 release.version_exists`.
+
+**Kit release digests**: a kit release may declare `kitReleaseDigests`, 1 to
+64 `sha256:<64 lowercase hex>` strings: the `sha256` of each agentkit.best
+kit release (`kit_releases.sha256`, one per runtime and channel archive) that
+ships this release. The registry then signs a
+[kit binding](#kit-bindings-skillxkit-bindingv1) in the same publish and the
+response carries `kitBinding: {kit, kitReleaseDigests}`. The member needs
+`provenance.provider = "kit"` and a `sourceProvenance.path` of the form
+`kits/<kit>/skills/<dir>` (else `400 release.invalid_metadata`), as does a
+malformed or empty list. A binding never changes: replaying the version with
+another set, or adding one to a version published without it, is `409
+release.kit_binding_conflict` (publish a new version); a replay that omits the
+member is accepted. Data: tables `release_kit_bindings` (the signed document)
+and `release_kit_binding_digests` (one row per digest), migration
+`0027_release_kit_bindings`.
 
 **Visibility** (`packages.visibility`) is set only when a publish creates the
 package: the requested `visibility`, else `private`, except a kit release
@@ -1330,6 +1435,10 @@ key without `library:read`, such as a publish key) answers `401 invalid_api_key`
 with `WWW-Authenticate: Bearer`; it never falls back to the session or to
 anonymous. The `Bearer` scheme is matched case-insensitively. Tokens are
 never accepted in the query string.
+While entitlement leases are on, `Authorization: AgentKit-Lease <jws>` is
+also accepted on the manifest, status, file, artifact and download URL
+endpoints (not the listing); see
+[Entitlement leases for gateways](#entitlement-leases-for-gateways-flag-skillx_agentkit_leases).
 
 **Access and state rules** (same answer on every endpoint, checked in this
 order: unknown or not readable by the caller `404`, then quarantined `403`,

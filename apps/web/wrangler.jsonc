@@ -78,6 +78,12 @@
     // /oauth/client.json and /.well-known/oauth-protected-resource. On only for "1" or "true"; off,
     // those paths answer 404 and SkillX works exactly as before. Needs migration 0021 and the
     // agentkit.best AS serving the https://skillx.sh/api resource. Rollback = set "0" and redeploy.
-    "SKILLX_AGENTKIT_IDENTITY": "1"
+    "SKILLX_AGENTKIT_IDENTITY": "1",
+    // AgentKit entitlement leases: `Authorization: AgentKit-Lease <jws>` on release reads and
+    // /api/v1/agentkit/kit-releases/:kit/:digest/bindings. On only for "1" or "true" AND a non-empty
+    // SKILLX_LEASE_AUDIENCES (comma-separated gateway resources a lease `aud` must equal, e.g.
+    // "https://mcp.agentkit.best/mcp"). Needs migration 0027. Rollback = set "0" and redeploy.
+    "SKILLX_AGENTKIT_LEASES": "0",
+    "SKILLX_LEASE_AUDIENCES": ""
   }
 }

@@ -640,6 +640,26 @@ code, then run the header SQL of `0026_owner_audit_credential_kind.sql`, which
 drops both columns (their values are lost) and removes the `d1_migrations`
 row.
 
+**Migration 0027 and AgentKit entitlement leases.** `0027_release_kit_bindings`
+creates the empty tables `release_kit_bindings` and
+`release_kit_binding_digests` and touches no existing row. Every release read
+now joins `release_kit_binding_digests`, so apply it with `pnpm run
+db:migrate:remote` after a backup and before deploying the code; code before
+0027 never reads the tables. Lease-gated reads stay off until both vars are
+set in `apps/web/wrangler.jsonc` (or the dashboard):
+`SKILLX_AGENTKIT_LEASES` = `"1"` (or `"true"`; anything else is off) and
+`SKILLX_LEASE_AUDIENCES` = the comma-separated gateway resources a lease `aud`
+must equal exactly, such as `https://mcp.agentkit.best/mcp` (an empty or
+non-https list is off). `AGENTKIT_ISSUER` (default `https://agentkit.best`)
+names the JWKS issuer, as for access tokens. Neither var is a secret. Leases
+bind only releases the `@agentkit` publisher published with
+`kitReleaseDigests`, so the AgentKit release pipeline must send the
+agentkit.best kit release digests with each kit publish. Rollback: set
+`SKILLX_AGENTKIT_LEASES` to `"0"` and redeploy (a lease header is then an
+unknown credential, `401`, and the bindings endpoint `404`); to remove the
+tables, deploy the previous code, then run the header SQL of
+`0027_release_kit_bindings.sql` (bindings are lost).
+
 The CLI installer (`skillx install`, `sync --locked`, `mcp`) needs no server
 change beyond the release read API, but it verifies manifest signatures
 against keys the user trusts (see [CLI reference](./cli-reference.md#trusted-signing-keys)).
