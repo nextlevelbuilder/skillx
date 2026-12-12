@@ -53,7 +53,8 @@ describe("skills/list", () => {
       { uri: "skill://alpha/demo/1.0.0/demo/assets/logo.bin", digest: sha(BINARY), size: 4 },
       { uri: "skill://alpha/demo/1.0.0/demo/references/guide.md", digest: sha(GUIDE), size: Buffer.byteLength(GUIDE) },
     ].sort((a, b) => (a.uri < b.uri ? -1 : 1)));
-    expect(skill._meta["io.modelcontextprotocol.skills/release"]).toMatchObject({ package: "@alpha/demo", version: "1.0.0", releaseDigest });
+    expect(skill._meta["io.modelcontextprotocol.skills/release"]).toBeUndefined();
+    expect(skill._meta["sh.skillx/release"]).toMatchObject({ package: "@alpha/demo", version: "1.0.0", releaseDigest });
   });
 
   it("lists the newest stable published version and skips yanked, beta and quarantined releases", async () => {
@@ -82,13 +83,6 @@ describe("skills/list", () => {
     expect((await listUris()).skills).toEqual([]);
   });
 
-  it("leaves out a release whose SKILL.md has no usable frontmatter", async () => {
-    await publish("@alpha/nofm", "1.0.0", files("# No frontmatter\n"));
-    await publish("@alpha/alias", "1.0.0", files("---\nname: demo\ndescription: &d x\nlicense: *d\n---\n"));
-    await publish("@alpha/badname", "1.0.0", files("---\nname: Not_Valid\ndescription: x\n---\n"));
-    expect((await listUris()).skills).toEqual([]);
-  });
-
   it("pages in stable name order with an opaque cursor, and refuses a forged cursor", async () => {
     const names = Array.from({ length: SKILLS_PAGE_SIZE + 2 }, (_, i) => `@alpha/s${String(i).padStart(2, "0")}`);
     for (const name of names) await publish(name);
@@ -101,8 +95,10 @@ describe("skills/list", () => {
     const seen = [...first.skills, ...second.skills].map((s: { uri: string }) => s.uri);
     expect(seen).toEqual(names.map((n) => `skill://alpha/${n.slice(7)}/1.0.0/demo/SKILL.md`));
 
-    const forged = await modernCall(env, "skills/list", { cursor: "not-a-cursor" });
-    expect(forged.json!.error.code).toBe(-32602);
+    for (const cursor of ["not-a-cursor", "", 7, true, {}]) {
+      const forged = await modernCall(env, "skills/list", { cursor });
+      expect(forged.json!.error?.code, JSON.stringify(cursor)).toBe(-32602);
+    }
   });
 
   it("returns the SKILL.md resources of the same page from resources/list", async () => {

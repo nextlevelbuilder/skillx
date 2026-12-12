@@ -32,6 +32,13 @@ export const MAX_SKILL_RESOURCES = 512;
 export const MAX_SKILL_BYTES = 16 * 1024 * 1024;
 /** Server policy: one `resources/read` returns at most this many bytes, so a listed skill is always readable. */
 export const MAX_SKILL_FILE_BYTES = 4 * 1024 * 1024;
+/**
+ * Server policy: the SKILL.md itself is at most 1 MiB. Every listing and
+ * lookup reads and parses it, so this bounds the memory and CPU one release
+ * can cost a `skills/list` page (its frontmatter is further capped at 64 KiB
+ * and 1,000 lines by the shared parser).
+ */
+export const MAX_SKILL_MD_BYTES = 1024 * 1024;
 
 export interface ServedSkill {
   address: SkillAddress;
@@ -102,7 +109,7 @@ export async function loadServedSkill(env: Env, identity: string, version: strin
   const manifest = await readManifest(env.R2, release, "mcp skill read");
   if (manifest.kind !== "skill" || !withinLimits(manifest)) throw new SkillUnavailable("not_a_skill");
   const entry = manifest.files.find((file) => file.path === SKILL_FILE);
-  if (entry === undefined) throw new SkillUnavailable("not_a_skill");
+  if (entry === undefined || entry.size > MAX_SKILL_MD_BYTES) throw new SkillUnavailable("not_a_skill");
   const skillMd = await readVerifiedBlob(env.R2, entry);
   let text: string;
   try {
@@ -116,6 +123,12 @@ export async function loadServedSkill(env: Env, identity: string, version: strin
   return { address: { identity: release.identity, version: release.version, name: frontmatter.name }, release, manifest, frontmatter, skillMd };
 }
 
+/**
+ * Vendor `_meta` key for the release facts. The `io.modelcontextprotocol.skills/`
+ * prefix is reserved for keys the extension defines, so SkillX uses its own.
+ */
+export const RELEASE_META_KEY = "sh.skillx/release";
+
 /** The extension's `Skill` entry: verbatim frontmatter and the complete manifest from the signed release. */
 export function skillEntry(skill: ServedSkill) {
   return {
@@ -127,7 +140,7 @@ export function skillEntry(skill: ServedSkill) {
       size: file.size,
     })),
     _meta: {
-      "io.modelcontextprotocol.skills/release": {
+      [RELEASE_META_KEY]: {
         package: skill.release.identity,
         version: skill.release.version,
         releaseDigest: skill.release.releaseDigest,

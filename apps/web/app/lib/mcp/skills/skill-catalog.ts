@@ -81,11 +81,32 @@ export interface SkillPage {
   nextCursor?: string;
 }
 
-/** One page of the catalog. A skill that fails to load for a storage reason is logged and left out. */
+/** At most this many skills of a page are loaded at once, bounding the page's peak memory. */
+export const LIST_LOAD_CONCURRENCY = 4;
+
+/** Maps `items` through `run` with at most `limit` calls in flight, keeping input order. */
+async function mapBounded<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await run(items[index]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+/**
+ * One page of the catalog. A skill that cannot be served (refused, too large,
+ * bad frontmatter) or fails to load for a storage reason is left out, so one
+ * bad release never takes down its page or the pages after it.
+ */
 export async function listSkillPage(env: Env, cursor: unknown): Promise<SkillPage> {
   const after = decodeCursor(cursor);
   const { packages, more } = await candidatePage(env.DB, after);
-  const loads = [...packages].map(async ([name, versions]) => {
+  const loaded = await mapBounded([...packages], LIST_LOAD_CONCURRENCY, async ([name, versions]) => {
     const version = newestVersion(versions);
     if (version === null) return null;
     try {
@@ -95,7 +116,7 @@ export async function listSkillPage(env: Env, cursor: unknown): Promise<SkillPag
       return null;
     }
   });
-  const skills = (await Promise.all(loads)).filter((skill): skill is ServedSkill => skill !== null);
+  const skills = loaded.filter((skill): skill is ServedSkill => skill !== null);
   const last = [...packages.keys()].at(-1);
   return { skills, ...(more && last !== undefined ? { nextCursor: encodeCursor(last) } : {}) };
 }
