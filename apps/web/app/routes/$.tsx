@@ -1,6 +1,20 @@
-import { Link } from "react-router";
+import { data, isRouteErrorResponse, Link } from "react-router";
+import type { Route } from "./+types/$";
 
-export default function NotFound() {
+/**
+ * Catch-all for unknown paths. The loader throws a 404 so the document status
+ * matches the "Page Not Found" UI; without it the response was a soft 404 (HTTP 200)
+ * that search engines index and link checkers count as a live page.
+ */
+export function loader(): never {
+  throw data(null, { status: 404, statusText: "Not Found" });
+}
+
+export function meta() {
+  return [{ title: "Page Not Found | SkillX" }, { name: "robots", content: "noindex" }];
+}
+
+export function NotFound() {
   return (
     <div className="flex min-h-[calc(100vh-14rem)] flex-col items-center justify-center px-4">
       <div className="text-center">
@@ -21,3 +35,11 @@ export default function NotFound() {
     </div>
   );
 }
+
+/** Renders the branded Not Found UI for the 404 the loader throws; other errors bubble up. */
+export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+  if (isRouteErrorResponse(error) && error.status === 404) return <NotFound />;
+  throw error;
+}
+
+export default NotFound;
