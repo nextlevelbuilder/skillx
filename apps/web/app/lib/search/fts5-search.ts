@@ -26,27 +26,30 @@ const MAX_TERMS = 16;
  * Converts a user query to an FTS5 MATCH string of OR-joined terms, or `""` when
  * nothing searchable is left (an empty MATCH is itself an FTS5 syntax error).
  *
- * - Letters and digits in any script are kept (`\p{L}\p{N}`), so Vietnamese,
+ * - Letters, combining marks and digits in any script are kept, after NFC, so Vietnamese,
  *   Japanese or Korean queries reach FTS instead of being stripped to nothing.
  * - Punctuation inside a word is a separator, not something to delete: the
  *   `unicode61` tokenizer indexes `end-to-end` as `end to end` and `node.js` as
  *   `node js`, so such a word becomes the phrase `"end to end"` instead of the
- *   never-matching `endtoend*`.
+ *   never-matching `endtoend*`; the phrase keeps a prefix on its last word.
  * - Terms are lowercased, which also defuses the uppercase-only FTS5 operators
  *   `AND`, `OR`, `NOT` and `NEAR`; they become ordinary words.
  * - Single-character ASCII terms (`a*` matches nearly everything) and duplicates
  *   are dropped.
  *
  * Examples: `"ui ux"` → `ui* OR ux*`; `"playwright end-to-end testing"` →
- * `playwright* OR "end to end" OR testing*`.
+ * `playwright* OR "end to end"* OR testing*`.
  */
 export function toFts5Query(query: string): string {
   const terms = new Set<string>();
-  for (const word of query.toLowerCase().split(/\s+/)) {
-    const parts = word.split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
+  // NFC keeps a decomposed `kiểm` one word; only ASCII is lowercased (enough to defuse
+  // the operators, and `İ`.toLowerCase() would split into `i` + a combining dot).
+  const normalized = query.normalize('NFC').replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+  for (const word of normalized.split(/\s+/)) {
+    const parts = word.split(/[^\p{L}\p{M}\p{N}_]+/u).filter(Boolean);
     if (parts.length === 0) continue;
     if (parts.length > 1) {
-      terms.add(`"${parts.join(' ')}"`);
+      terms.add(`"${parts.join(' ')}"*`);
     } else if (!/^[a-z0-9_]$/.test(parts[0])) {
       terms.add(`${parts[0]}*`);
     }

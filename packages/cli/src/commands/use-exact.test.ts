@@ -206,7 +206,10 @@ describe('search hits resolve by their own slug', () => {
     await runUse('other', '--search', '--json');
     expect(requested).toContain('GET /api/skills/someone-other-a1b2c3d4');
     expect(requested).not.toContain('GET /api/skills/someone-other');
-    expect(envelope().data?.skill.slug).toBe('someone-other-a1b2c3d4');
+    const data = envelope().data as { skill: { slug: string }; notes: string[]; displayId: string };
+    expect(data.skill.slug).toBe('someone-other-a1b2c3d4');
+    expect(data.displayId).toBe('someone/other');
+    expect(data.notes).toContain('Top result for "other": someone/other');
   });
 
   it('a search hit that disappeared is a miss, never a register or another listing', async () => {

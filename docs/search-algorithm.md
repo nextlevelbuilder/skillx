@@ -38,8 +38,8 @@ Query
 Before keyword retrieval, `toFts5Query` turns the query into an FTS5 MATCH string:
 
 1. **Prefix wildcards**: each word becomes an OR-joined prefix term. Example: `deploy tool` → `deploy* OR tool*` (matches deploy, deployment, deployer).
-2. **Punctuation splits, it does not glue**: a word with inner punctuation becomes a phrase matching how the `unicode61` tokenizer indexed it. Example: `end-to-end` → `"end to end"`, `node.js` → `"node js"`.
-3. **Any script**: letters and digits in every script are kept (`kiểm thử`, `テスト` reach FTS).
+2. **Punctuation splits, it does not glue**: a word with inner punctuation becomes a phrase matching how the `unicode61` tokenizer indexed it. Example: `end-to-end` → `"end to end"*`, `node.js` → `"node js"*`.
+3. **Any script**: the query is NFC-normalized and letters, combining marks and digits in every script are kept (`kiểm thử`, `テスト` reach FTS).
 4. **No FTS5 syntax from users**: terms are lowercased, so `AND`, `OR`, `NOT` and `NEAR` are plain words; only letters, digits and the phrase quotes reach MATCH. Duplicates and single ASCII characters are dropped, and at most 16 terms are used.
 
 `query-aliases.ts` holds an abbreviation map (`k8s` → `kubernetes`), but no retrieval path calls `expandAliases` today; synonyms are left to vector search.

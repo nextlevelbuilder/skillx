@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import vectors from "../../../../packages/contracts/src/fixtures/kit-proposal-policy-vectors-v1.json";
 import { addedLines, genericSecrets, hasByteOrderMark, hasLocalPath, hasMultilinePassword } from "~/lib/personal-kits/proposal-detectors";
+import { byteOrderMark } from "~/lib/releases/release-scan-wide-text";
 import { sharedSkills } from "~/lib/personal-kits/kit-verify";
 import { assertNoForbiddenKeys } from "~/lib/personal-kits/proposal-envelope";
 
@@ -81,6 +82,25 @@ describe("helpers", () => {
     expect(hasByteOrderMark(new Uint8Array([0xef, 0xbb, 0xbf, 0x41]))).toBe(true);
     expect(hasByteOrderMark(new Uint8Array([0xff, 0xfe, 0x41, 0]))).toBe(true);
     expect(hasByteOrderMark(new TextEncoder().encode("plain"))).toBe(false);
+  });
+
+  // Same table as the release scan: every BOM it recognises is a BOM here too.
+  it.each([
+    [[0xef, 0xbb, 0xbf, 0x41], "utf8"],
+    [[0xff, 0xfe, 0x41, 0], "utf16le"],
+    [[0xfe, 0xff, 0, 0x41], "utf16be"],
+    [[0xff, 0xfe, 0, 0, 0x41, 0, 0, 0], "utf32le"],
+    [[0, 0, 0xfe, 0xff, 0, 0, 0, 0x41], "utf32be"],
+  ] as const)("classifies %j as %s in both scanners", (raw, kind) => {
+    const b = new Uint8Array(raw);
+    expect(byteOrderMark(b)).toBe(kind);
+    expect(hasByteOrderMark(b)).toBe(true);
+  });
+
+  it("keeps the stricter proposal-only refusal of two leading NULs", () => {
+    const b = new Uint8Array([0, 0, 0, 0x41]);
+    expect(byteOrderMark(b)).toBeNull();
+    expect(hasByteOrderMark(b)).toBe(true);
   });
 
   it("bounds the forbidden-key recursion", () => {

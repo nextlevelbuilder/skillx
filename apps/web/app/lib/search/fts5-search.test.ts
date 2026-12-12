@@ -7,14 +7,19 @@ describe("toFts5Query", () => {
   });
 
   it("turns punctuation inside a word into a phrase instead of gluing it", () => {
-    expect(toFts5Query("playwright end-to-end testing")).toBe('playwright* OR "end to end" OR testing*');
-    expect(toFts5Query("node.js")).toBe('"node js"');
+    expect(toFts5Query("playwright end-to-end testing")).toBe('playwright* OR "end to end"* OR testing*');
+    expect(toFts5Query("node.js")).toBe('"node js"*');
   });
 
   it("keeps non-ASCII letters in any script", () => {
     expect(toFts5Query("kiểm thử")).toBe("kiểm* OR thử*");
     expect(toFts5Query("テスト 自動化")).toBe("テスト* OR 自動化*");
     expect(toFts5Query("테스트")).toBe("테스트*");
+  });
+
+  it("normalizes decomposed input and leaves non-ASCII case to the tokenizer", () => {
+    expect(toFts5Query("kie\u0302\u0309m thu\u031b\u0309")).toBe("kiểm* OR thử*");
+    expect(toFts5Query("İstanbul")).toBe("İstanbul*");
   });
 
   it("defuses FTS5 operators by lowercasing them into ordinary words", () => {
@@ -31,7 +36,7 @@ describe("toFts5Query", () => {
 
   it("never lets quotes, colons or wildcards from the user through", () => {
     const out = toFts5Query('name:"deploy" yaml* (zod) ^web');
-    expect(out).toBe('"name deploy" OR yaml* OR zod* OR web*');
+    expect(out).toBe('"name deploy"* OR yaml* OR zod* OR web*');
   });
 
   it("caps the number of terms", () => {

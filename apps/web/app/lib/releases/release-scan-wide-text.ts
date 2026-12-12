@@ -34,6 +34,15 @@ export function wideBom(bytes: Uint8Array): WideBom | null {
   return null;
 }
 
+/**
+ * The byte order mark a file opens with, UTF-8 included. The release scan and the
+ * personal-kit proposal scan both classify BOMs through this one function.
+ */
+export function byteOrderMark(bytes: Uint8Array): "utf8" | WideBom | null {
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return "utf8";
+  return wideBom(bytes);
+}
+
 /** Strictly decodes BOM-marked UTF-32 to a string without its BOM, or null when malformed. */
 function decodeUtf32(bytes: Uint8Array, littleEndian: boolean): string | null {
   if (bytes.length % 4 !== 0) return null;
@@ -47,7 +56,16 @@ function decodeUtf32(bytes: Uint8Array, littleEndian: boolean): string | null {
   return parts.join("");
 }
 
+/**
+ * Decodes a UTF-16 or UTF-32 file, or null when it is malformed or holds U+0000:
+ * text that must be NUL-free as UTF-8 must not get NULs past the scan by being wide.
+ */
 export function decodeWide(bytes: Uint8Array, bom: WideBom): string | null {
+  const text = decodeWideRaw(bytes, bom);
+  return text === null || text.includes("\u0000") ? null : text;
+}
+
+function decodeWideRaw(bytes: Uint8Array, bom: WideBom): string | null {
   if (bom === "utf32le" || bom === "utf32be") return decodeUtf32(bytes, bom === "utf32le");
   return decodeUtf16(bytes, bom === "utf16le" ? "le" : "be");
 }
