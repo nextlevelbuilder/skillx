@@ -213,7 +213,8 @@ function instructionFindings(path: string, text: string, skipSyntax: boolean): s
  * Every file is searched for secrets over its raw bytes, window by window.
  * Instruction documents and scripts must be NUL-free UTF-8 (anything else
  * would hide content from the scan while agents still read it lossily). Any
- * BOM-marked UTF-16 or UTF-32 file is decoded and scanned as text regardless of extension,
+ * BOM-marked UTF-16 or UTF-32 file is decoded and scanned as text regardless of extension
+ * (malformed wide text, or wide text holding U+0000, is quarantined as `non-utf8-text`),
  * `.bat`/`.cmd`/`.csv` may use a legacy codepage, and recognizable binaries
  * under `scripts/` are not text. Instruction documents also go through the
  * SKILL.md scanner (prompt injection, invisible characters, terminal escapes,

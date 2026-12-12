@@ -6,7 +6,8 @@
  */
 export function toJsonApiNotFound(request: Request, response: Response): Response {
   if (response.status !== 404) return response;
-  if (!new URL(request.url).pathname.startsWith("/api/")) return response;
+  const { pathname } = new URL(request.url);
+  if (pathname !== "/api" && !pathname.startsWith("/api/")) return response;
   if (!(response.headers.get("Content-Type") ?? "").startsWith("text/html")) return response;
   return Response.json(
     { error: "not_found", message: "No API endpoint at this path. See https://skillx.sh/llms.txt for the API." },

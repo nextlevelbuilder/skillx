@@ -10,6 +10,11 @@ export function loader(): never {
   throw data(null, { status: 404, statusText: "Not Found" });
 }
 
+/** Any other method on an unknown path is a 404 too, not React Router's 405. */
+export function action(): never {
+  throw data(null, { status: 404, statusText: "Not Found" });
+}
+
 export function meta() {
   return [{ title: "Page Not Found | SkillX" }, { name: "robots", content: "noindex" }];
 }

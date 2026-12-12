@@ -11,6 +11,10 @@ describe("toJsonApiNotFound", () => {
     expect(((await res.json()) as { error: string }).error).toBe("not_found");
   });
 
+  it("covers the bare /api path", () => {
+    expect(toJsonApiNotFound(new Request("https://skillx.sh/api"), html404()).headers.get("Content-Type")).toContain("json");
+  });
+
   it("leaves page 404s, API JSON 404s and successes alone", () => {
     const page = html404();
     expect(toJsonApiNotFound(new Request("https://skillx.sh/privacy"), page)).toBe(page);
