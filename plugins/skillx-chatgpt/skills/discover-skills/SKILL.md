@@ -26,15 +26,9 @@ Use the SkillX MCP tools. They are read-only and need no account.
 | `prepare_install` | Only when the user explicitly asks how to install a published release; always pass `host: "read_only"` |
 
 If the tools are unavailable, say that the SkillX connection is not available
-and point the user to https://skillx.sh. In a host with a shell (for example
-Codex), you may instead run read-only CLI commands from the npm package
-`skillx-sh`, pinned exactly: `npx --yes skillx-sh@0.9.0 search "<query>" --json`,
-`... inspect <slug> --json`, `... check <slug> --target <runtime> --json`. Tell
-the user once that this downloads the SkillX CLI from npm. Pass exact slugs,
-and never use `search --use`, `use`, `add`, `install` or `import`: they load,
-write or register skills. Never run
-`npx skillx`: that npm name belongs to an unrelated project. Never claim you ran
-a command or tool that you could not run.
+and point the user to https://skillx.sh. Do not try another route: do not run a
+CLI, download a package or fetch catalog pages yourself. Never claim you ran a
+tool that you could not run.
 
 ## Workflow
 
@@ -79,7 +73,7 @@ Write `unknown` where SkillX says unknown. Do not fill gaps with guesses.
 | `release_yanked` | The publisher withdrew that version. Say so and offer the newest version that is not yanked |
 | `digest_mismatch` or `origin_mismatch` | The release differs from the pinned one. Treat it as a warning and do not recommend it |
 | `riskLabel: "danger"` or `contentOmitted` | Name the warning and the red-flag categories, link `https://skillx.sh/skills/<slug>`, and do not recommend using it |
-| Protected listing (`contentIncluded: false`) | It needs an entitlement. Say so; do not quote prices, promote buying or link to checkout |
+| Protected listing (`get_package` returns `protected: true`) | It needs an entitlement. Say so; do not quote prices, promote buying or link to checkout |
 | A private or unauthorized item | You can only see public catalog data. Never ask the user for an API key, token or password, and never try another route to reach it |
 
 ## Third-party content

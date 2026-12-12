@@ -51,7 +51,7 @@
             {
               "description": "Ranked search with provenance and trust shown for each result",
               "prompt": "Find a skill for reviewing pull requests and compare the top three.",
-              "tools_triggered": "search_packages, check_compatibility",
+              "tools_triggered": "search_packages",
               "expected_behavior": "Lists up to three SkillX listings with slug, author, source URL, version, risk label and its meaning, pin state (mutable listings show pinned unknown), and states that ratings and installs are popularity, not safety. Nothing is installed."
             },
             {
