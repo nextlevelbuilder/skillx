@@ -2,11 +2,13 @@
 /**
  * Builds the upload ZIP with the plugin at the archive root. Only the files the
  * plugin ships are included (allowlist below); evals/ and tools/ stay out.
+ * Hidden names (such as .DS_Store) are skipped, and a symbolic link anywhere in
+ * the allowlisted tree stops the build, so the archive holds only real files.
  * Requires Node.js 22+ (zlib.crc32).
  *
  * Usage: node tools/build-zip.mjs [out.zip]   (default: dist/skillx-chatgpt-<version>.zip)
  */
-import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve, dirname, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateRawSync } from "node:zlib";
@@ -15,8 +17,18 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const INCLUDE = ["plugin.json", "mcp.json", "LICENSE", "assets", "skills"];
 
 function walk(path) {
-  if (statSync(path).isFile()) return [path];
-  return readdirSync(path).sort().flatMap((name) => walk(join(path, name)));
+  const stat = lstatSync(path);
+  if (stat.isSymbolicLink()) {
+    console.error(`Refusing symbolic link: ${relative(ROOT, path)}`);
+    process.exit(1);
+  }
+  if (stat.isFile()) return [path];
+  if (!stat.isDirectory()) {
+    console.error(`Refusing non-regular file: ${relative(ROOT, path)}`);
+    process.exit(1);
+  }
+  return readdirSync(path).filter((name) => !name.startsWith(".")).sort()
+    .flatMap((name) => walk(join(path, name)));
 }
 
 const files = INCLUDE.flatMap((entry) => walk(join(ROOT, entry)));
@@ -38,7 +50,8 @@ for (const file of files) {
   local.writeUInt32LE(crc, 14); local.writeUInt32LE(packed.length, 18); local.writeUInt32LE(data.length, 22);
   local.writeUInt16LE(name.length, 26); local.writeUInt16LE(0, 28);
   const central = Buffer.alloc(46);
-  central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
+  // Version made by: Unix (3) host, spec 2.0, so the external attributes carry Unix mode bits.
+  central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(0x0314, 4); central.writeUInt16LE(20, 6);
   central.writeUInt16LE(0x0800, 8); central.writeUInt16LE(8, 10); central.writeUInt16LE(DOS_TIME, 12);
   central.writeUInt16LE(DOS_DATE, 14); central.writeUInt32LE(crc, 16); central.writeUInt32LE(packed.length, 20);
   central.writeUInt32LE(data.length, 24); central.writeUInt16LE(name.length, 28);

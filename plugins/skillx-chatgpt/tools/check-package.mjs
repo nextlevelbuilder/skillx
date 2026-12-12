@@ -14,6 +14,7 @@
 import { readFileSync, existsSync, statSync, readdirSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { agentYamlProblems } from "./check-agent-yaml.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const errors = [], blockers = [], notes = [];
@@ -33,12 +34,12 @@ function text(field, value, max, { single = true, required = true } = {}) {
   if (single && !oneLine(value)) err(`${field} must be one line`);
   if ([...value].length > max) err(`${field} is ${[...value].length} characters; the limit is ${max}`);
 }
-function url(field, value, { requiredForMcp = false } = {}) {
+function url(field, value, { requiredForMcp = false, max = 1024 } = {}) {
   if (value === undefined) { if (requiredForMcp) block(`${field} is required for a remote MCP submission`); return; }
   let u; try { u = new URL(value); } catch { return err(`${field} is not a URL`); }
   if (u.protocol !== "https:") err(`${field} must use HTTPS`);
   if (u.username || u.password) err(`${field} must not embed credentials`);
-  if (value.length > 1024) err(`${field} exceeds 1024 characters`);
+  if (value.length > max) err(`${field} exceeds ${max} characters`);
 }
 function luminance(hex) {
   const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
@@ -79,11 +80,13 @@ function frontmatter(src) {
 
 const manifest = json("plugin.json") ?? {};
 if (manifest.$schema !== "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json") err("plugin.json $schema must be the Agent Plugins 1.0.0 schema");
-if (!/^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(manifest.name ?? "") || manifest.name.length > 64) err("name must be a lowercase identifier of at most 64 characters");
+// Agent Plugins allows "." in names; OpenAI's plugin_name_format allows only ASCII letters, digits, "_" and "-".
+if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(manifest.name ?? "") || manifest.name.length > 64) err("name must start with an ASCII letter or digit, use only ASCII letters, digits, _ and -, and be at most 64 characters");
 if (!SEMVER.test(manifest.version ?? "")) err("version must be a semantic version");
 text("description", manifest.description, 1024, { single: false });
 text("author.name", manifest.author?.name, 120);
 url("author.url", manifest.author?.url);
+url("homepage", manifest.homepage, { max: 2048 });
 if ((manifest.keywords ?? []).length > 25) err("keywords: at most 25");
 
 const oai = manifest.extensions?.["com.openai"] ?? {};
@@ -127,6 +130,7 @@ for (const dir of existsSync(skillsDir) ? readdirSync(skillsDir, { withFileTypes
   if (existsSync(agent)) {
     const y = readFileSync(agent, "utf8");
     for (const key of ["display_name", "short_description"]) if (!new RegExp(`^\\s+${key}:\\s*\\S`, "m").test(y)) err(`${dir.name}/agents/openai.yaml: interface.${key} is required`);
+    for (const m of agentYamlProblems(y)) err(`${dir.name}/agents/openai.yaml: ${m}`);
   }
 }
 if (skillNames.size === 0) err("the package needs at least one skill");
