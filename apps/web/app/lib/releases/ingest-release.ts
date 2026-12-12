@@ -4,7 +4,7 @@
  * Order (each step rejects before any later one runs):
  * name and reserved namespaces (for the requested provider) -> scoped key and publisher ownership ->
  * signing key -> metadata -> package owner, kind, deletion and visibility -> capped upload -> tar read with limits and tree
- * digest -> version conflict -> subrequest budget -> exec manifest -> scan -> signed manifest -> R2 artifact, blobs
+ * digest -> version conflict -> subrequest budget -> exec manifest -> scan -> declared compatibility -> signed manifest -> R2 artifact, blobs
  * and manifest (create-only) -> D1 row (last). Release bytes are stored
  * exactly as uploaded; nothing is sanitized. Kit releases (`@agentkit/*`,
  * see release-kit.ts) are signed as `skillx.release/v2`, all others as v1.
@@ -130,6 +130,7 @@ async function ingest(request: Request, params: Params, deps: IngestDeps, prepar
 
   const exec = await checkExecManifest(contents, metadata.declaredScripts);
   const scan = scanRelease(tree.files.map((f) => ({ path: f.path, bytes: contents.get(f.path)! })));
+  const compatibilityJson = releaseCompatibilityJson(contents); // Before any R2 write; never in the signed bytes.
   const artifactHex = await sha256Hex(body);
   const now = deps.now?.() ?? new Date();
   let signed: Awaited<ReturnType<typeof signRelease>>;
@@ -196,8 +197,7 @@ async function ingest(request: Request, params: Params, deps: IngestDeps, prepar
     manifestKey: manifestKey(manifestHex),
     sourceProvenance: metadata.sourceProvenance,
     execSummary: exec.summary,
-    // Read from the uploaded tree; the signed manifest bytes are unchanged.
-    compatibilityJson: releaseCompatibilityJson(contents),
+    compatibilityJson,
     kit: kitName,
     kitBinding,
     createdAt: now.getTime(),

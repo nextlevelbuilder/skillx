@@ -10,11 +10,22 @@
  * - SKILL.md frontmatter: key `compatible` or its alias `compatibility`;
  * - `skillx.json` (the package manifest): key `compatible`, the field the
  *   installer already enforces.
+ *
+ * Frontmatter is publisher-sized input read on publish, import and anonymous
+ * lazy sync, so it is read in bounded time: a block over
+ * `MAX_DECLARATION_FRONTMATTER_BYTES` is refused unparsed, YAML duplicate-key
+ * checking (quadratic in the number of keys) is off and done here for the two
+ * declaration keys only, and only the declaration node is converted, so an
+ * alias elsewhere in the frontmatter cannot affect it while an alias inside it
+ * is refused. A declaration must also meet the write-path bounds in
+ * `./declared-limits`.
  */
 
-import { isMap, parseDocument } from "yaml";
+import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
+import type { Document, Node, Pair } from "yaml";
 import { frontmatterBlock } from "../frontmatter";
 import { isPlainObject } from "../validation";
+import { MAX_DECLARATION_FRONTMATTER_BYTES, withinDeclarationBounds } from "./declared-limits";
 import type { CompatibilityDeclarationMap } from "./types";
 import { validateCompatibilityDeclaration } from "./validate";
 
@@ -34,7 +45,10 @@ export interface DeclaredCompatibility {
 const ABSENT: DeclaredCompatibility = { present: false, declaration: null };
 const INVALID: DeclaredCompatibility = { present: true, declaration: null };
 
-/** Validates one declared value. An empty map declares nothing and counts as `null`. */
+/**
+ * Validates one declared value: the shared shape check plus the write-path
+ * bounds. An empty map declares nothing and counts as `null`.
+ */
 export function validDeclaration(value: unknown): CompatibilityDeclarationMap | null {
   let plain: unknown;
   try {
@@ -44,20 +58,69 @@ export function validDeclaration(value: unknown): CompatibilityDeclarationMap | 
     return null;
   }
   if (!isPlainObject(plain) || Object.keys(plain).length === 0) return null;
-  return validateCompatibilityDeclaration(plain).valid ? (plain as CompatibilityDeclarationMap) : null;
+  if (!validateCompatibilityDeclaration(plain).valid || !withinDeclarationBounds(plain)) return null;
+  return plain as CompatibilityDeclarationMap;
+}
+
+/** Characters of the file read when looking for the frontmatter: the block cap plus its delimiter lines. */
+const FRONTMATTER_SCAN_CHARS = MAX_DECLARATION_FRONTMATTER_BYTES + 16;
+
+/**
+ * The frontmatter block within the cap: the block, `"oversize"` when the file
+ * opens a frontmatter that does not close within the cap, or `null` for none.
+ * Only the head of the file is read, whatever its size.
+ */
+function boundedFrontmatter(markdown: string): string | "oversize" | null {
+  if (markdown.length <= FRONTMATTER_SCAN_CHARS) return frontmatterBlock(markdown);
+  // Drop the cut-off last line, so a longer line is never mistaken for the closing `---`.
+  const head = markdown.slice(0, markdown.lastIndexOf("\n", FRONTMATTER_SCAN_CHARS) + 1);
+  const block = frontmatterBlock(head);
+  if (block !== null) return block;
+  const text = head.replace(/^\uFEFF/, "");
+  const opens = text.slice(0, text.indexOf("\n")).trimEnd() === "---";
+  return opens ? "oversize" : null;
+}
+
+function keyName(key: unknown): string {
+  if (!isScalar(key)) return "";
+  return typeof key.source === "string" ? key.source : String(key.value);
+}
+
+function hasAlias(node: Node): boolean {
+  if (isAlias(node)) return true;
+  let found = false;
+  visit(node, {
+    Alias() {
+      found = true;
+      return visit.BREAK;
+    },
+  });
+  return found;
+}
+
+/** The single declaration pair, `"ambiguous"` when there are several, or `null` for none. */
+function declarationPair(doc: Document): Pair | "ambiguous" | null {
+  if (!isMap(doc.contents)) return null;
+  const keys: readonly string[] = FRONTMATTER_COMPATIBILITY_KEYS;
+  const pairs = (doc.contents.items as Pair[]).filter((pair) => keys.includes(keyName(pair.key)));
+  if (pairs.length > 1) return "ambiguous";
+  return pairs[0] ?? null;
 }
 
 /** The declaration in a Markdown file's YAML frontmatter (`compatible` or `compatibility`). */
 export function declarationFromFrontmatter(markdown: string): DeclaredCompatibility {
-  const block = frontmatterBlock(markdown);
+  const block = boundedFrontmatter(markdown);
   if (block === null) return ABSENT;
-  const doc = parseDocument(block, { version: "1.2" });
-  if (doc.errors.length > 0 || !isMap(doc.contents)) return ABSENT;
-  const keys = FRONTMATTER_COMPATIBILITY_KEYS.filter((key) => doc.has(key));
-  if (keys.length === 0) return ABSENT;
-  if (keys.length > 1) return INVALID;
+  if (block === "oversize" || new TextEncoder().encode(block).length > MAX_DECLARATION_FRONTMATTER_BYTES) return INVALID;
+  const doc = parseDocument(block, { version: "1.2", uniqueKeys: false });
+  if (doc.errors.length > 0) return ABSENT;
+  const pair = declarationPair(doc);
+  if (pair === null) return ABSENT;
+  if (pair === "ambiguous") return INVALID;
+  const node = pair.value as Node | null;
+  if (node === null || hasAlias(node)) return INVALID;
   try {
-    return { present: true, declaration: validDeclaration(doc.toJS()[keys[0]!]) };
+    return { present: true, declaration: validDeclaration(node.toJS(doc)) };
   } catch {
     return INVALID;
   }

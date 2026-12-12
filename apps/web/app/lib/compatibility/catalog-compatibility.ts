@@ -15,6 +15,7 @@
 import {
   resolveCatalogCompatibility,
   isCompatibilityActionable,
+  isCompatibilityRuntimeId,
   toCompatibilitySummary,
   type CatalogCompatibilityInputs,
   type CompatibilitySummary,
@@ -93,21 +94,20 @@ export function parseCompatibilityTarget(value: string | null | undefined): Comp
   return version ? { runtime, version } : { runtime };
 }
 
-/**
- * Runtime identifier grammar: a lowercase slug such as `claude-code` or `agentkit`.
- *
- * Declarations are keyed by publisher-chosen runtime names, so the vocabulary is
- * the identifier grammar rather than a closed list. A value outside it can never
- * match a stored declaration, so every surface rejects it before it reaches a
- * report, a note or a log.
- */
-const RUNTIME_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-
 /** Version text the engine may parse; anything else is refused rather than echoed. */
 const VERSION_TEXT = /^[0-9A-Za-z.+-]{0,64}$/;
 
+/**
+ * Runtime identifier grammar (`COMPATIBILITY_RUNTIME_ID` in `@skillx/contracts`):
+ * a lowercase slug such as `claude-code` or `agentkit`.
+ *
+ * Declarations are keyed by publisher-chosen runtime names, so the vocabulary is
+ * the identifier grammar rather than a closed list. The write path stores no key
+ * outside it, so a value outside it can never match a stored declaration, and
+ * every surface rejects it before it reaches a report, a note or a log.
+ */
 export function isRuntimeId(value: string): boolean {
-  return RUNTIME_ID.test(value);
+  return isCompatibilityRuntimeId(value);
 }
 
 /**

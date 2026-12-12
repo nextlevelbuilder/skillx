@@ -2,7 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 import { RELEASE_FIXED_SUBREQUESTS } from "~/lib/releases/release-limits";
 import { createHarness, file, tarOf } from "./release-harness";
 
-const spies = vi.hoisted(() => ({ scan: vi.fn(), sign: vi.fn() }));
+const spies = vi.hoisted(() => ({ scan: vi.fn(), sign: vi.fn(), compatibility: vi.fn() }));
+
+vi.mock("~/lib/compatibility/declared-compatibility", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/lib/compatibility/declared-compatibility")>();
+  return {
+    ...actual,
+    releaseCompatibilityJson: (...args: Parameters<typeof actual.releaseCompatibilityJson>) => {
+      spies.compatibility();
+      return actual.releaseCompatibilityJson(...args);
+    },
+  };
+});
 
 vi.mock("~/lib/releases/release-scan", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/lib/releases/release-scan")>();
@@ -43,5 +54,17 @@ describe("release ingest order", () => {
     expect(res.status).toBe(200);
     expect(spies.scan).toHaveBeenCalledTimes(1);
     expect(spies.sign).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the declared compatibility before any R2 write, so a failure there leaves no blobs", async () => {
+    const h = await createHarness();
+    spies.compatibility.mockClear();
+    spies.compatibility.mockImplementationOnce(() => {
+      throw new Error("compatibility read failed");
+    });
+    const res = await h.upload("@alpha/early", tarOf([file("SKILL.md", "---\nname: early\ndescription: d\n---\n")]));
+    expect(res.status).toBe(500);
+    expect(spies.compatibility).toHaveBeenCalledTimes(1);
+    expect(h.r2.objects.size).toBe(0);
   });
 });

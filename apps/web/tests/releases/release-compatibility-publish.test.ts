@@ -73,4 +73,26 @@ describe("declared compatibility on release publish", () => {
     expect(replay.body.created).toBe(false);
     expect(parseDeclaration(stored())).toEqual({ agentkit: { status: "declared", versions: ">=1.0.0" } });
   });
+
+  it("treats an empty skillx.json `compatible: {}` as declaring nothing, without the SKILL.md fallback", async () => {
+    await publish([file("SKILL.md", skillMd(DECLARED)), file("skillx.json", manifest({}))]);
+    expect(stored()).toBeNull();
+  });
+
+  it("stores NULL for runtime keys or ranges outside the write-path grammar", async () => {
+    await publish([file("SKILL.md", skillMd('compatible:\n  "a\\nb](x)":\n    status: declared\n'))]);
+    expect(stored()).toBeNull();
+    await publish([file("SKILL.md", skillMd('compatible:\n  agentkit:\n    status: declared\n    versions: ">=1\\n# x"\n'))], "1.0.1");
+    expect(stored("1.0.1")).toBeNull();
+  });
+
+  it("publishes an oversized frontmatter quickly with NULL, and reads a declaration ahead of a large body", async () => {
+    const keys = Array.from({ length: 20_000 }, (_, i) => `  k${i}: v\n`).join("");
+    const started = performance.now();
+    await publish([file("SKILL.md", skillMd(`${DECLARED}other:\n${keys}`))]);
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(stored()).toBeNull();
+    await publish([file("SKILL.md", `${skillMd(DECLARED)}${"body line\n".repeat(100_000)}`)], "1.0.1");
+    expect(parseDeclaration(stored("1.0.1"))).toEqual({ agentkit: { status: "declared", versions: ">=1.0.0" } });
+  });
 });

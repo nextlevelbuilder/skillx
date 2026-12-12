@@ -7,7 +7,12 @@
  * same declaration and an invalid one is stored as NULL (`unknown`). Nothing
  * is inferred from content.
  */
-import { compatibilityColumn, declarationFromFrontmatter, declarationFromPackageManifest } from "@skillx/contracts";
+import {
+  MAX_DECLARATION_FRONTMATTER_BYTES,
+  compatibilityColumn,
+  declarationFromFrontmatter,
+  declarationFromPackageManifest,
+} from "@skillx/contracts";
 
 /** The package manifest inside a release tree; its `compatible` is what the installer enforces. */
 export const PACKAGE_MANIFEST_PATH = "skillx.json";
@@ -16,6 +21,23 @@ const SKILL_FILE = "SKILL.md";
 /** Column value for a listing, from its stored (sanitized) SKILL.md content. */
 export function listingCompatibilityJson(content: string | null | undefined): string | null {
   return content ? compatibilityColumn(declarationFromFrontmatter(content)) : null;
+}
+
+/**
+ * Bytes of a release SKILL.md decoded for its frontmatter: enough for the
+ * largest block the reader accepts plus its delimiters, at up to 4 bytes per
+ * character. A larger file is never decoded whole.
+ */
+const SKILL_HEAD_BYTES = (MAX_DECLARATION_FRONTMATTER_BYTES + 64) * 4;
+
+function skillHead(bytes: Uint8Array | undefined): string | null {
+  if (bytes === undefined) return null;
+  try {
+    // `stream` keeps a character cut at the end of the head from failing the decode.
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, SKILL_HEAD_BYTES), { stream: true });
+  } catch {
+    return null;
+  }
 }
 
 function utf8(bytes: Uint8Array | undefined): string | null {
@@ -40,6 +62,6 @@ export function releaseCompatibilityJson(contents: ReadonlyMap<string, Uint8Arra
     const manifest = declarationFromPackageManifest(text);
     if (manifest.present) return compatibilityColumn(manifest);
   }
-  const skill = utf8(contents.get(SKILL_FILE));
+  const skill = skillHead(contents.get(SKILL_FILE));
   return skill === null ? null : compatibilityColumn(declarationFromFrontmatter(skill));
 }
