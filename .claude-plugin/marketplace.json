@@ -38,7 +38,7 @@
       "name": "skillx",
       "source": "./plugins/skillx",
       "description": "Find, compare and vet AI agent skills from the SkillX.sh catalog, then load or install one only after you approve it.",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "author": {
         "name": "SkillX.sh"
       },
