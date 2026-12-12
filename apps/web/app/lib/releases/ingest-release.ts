@@ -24,6 +24,7 @@ import type { ExistingRelease } from "./release-store";
 import { artifactKey, blobKey, forEachLimited, manifestKey, putCreateOnly } from "./r2-create-only";
 import { assertSameKitProvenance, kitOfRelease } from "./release-kit";
 import { signRelease } from "./sign-manifest";
+import { assertSameBinding, signBinding } from "./kit-binding-store";
 import type { RegistrySigner } from "./sign-manifest";
 
 export interface IngestDeps {
@@ -72,6 +73,8 @@ function assertSameKit(identity: string, stored: string | null, requested: strin
 
 /** The replay answer for an existing version: same tree (and, for a kit release, same provenance) or 409. */
 async function existingOutcome(
+  db: D1Database,
+  kitReleaseDigests: string[] | null,
   identity: string,
   version: string,
   existing: ExistingRelease,
@@ -83,6 +86,7 @@ async function existingOutcome(
     throw releaseError(409, "release.version_exists", `${identity}@${version} already exists with different content`);
   }
   if (kit.provenance !== null) await assertSameKitProvenance(kit.bucket, { manifestKey: existing.manifestKey, releaseDigest }, kit.provenance, `${identity}@${version}`);
+  await assertSameBinding(db, existing.id, kitReleaseDigests, `${identity}@${version}`);
   return Response.json({
     identity,
     version,
@@ -117,7 +121,7 @@ async function ingest(request: Request, params: Params, deps: IngestDeps, prepar
   const { tree, contents } = await readTree(body);
   const existing = await findRelease(deps.db, name.identity, metadata.version);
   const kit = { bucket: deps.bucket, provenance: metadata.provenance };
-  if (existing !== null) return existingOutcome(name.identity, metadata.version, existing, tree.digest, kit, visibility);
+  if (existing !== null) return existingOutcome(deps.db, metadata.kitReleaseDigests, name.identity, metadata.version, existing, tree.digest, kit, visibility);
 
   // Budget first: an oversized publish is refused before the scan reads or the signer touches anything.
   const blobs = [...new Map(tree.files.map((f) => [f.sha256, contents.get(f.path)!])).entries()];
@@ -155,6 +159,8 @@ async function ingest(request: Request, params: Params, deps: IngestDeps, prepar
     const detail = error.issues.map((i) => `${i.path} ${i.code}`).join(", ");
     throw releaseError(400, "release.invalid_metadata", `release metadata is invalid: ${detail}`);
   }
+  const kitName = kitOfRelease(metadata);
+  const kitBinding = metadata.kitReleaseDigests !== null && kitName !== null ? await signBinding(signed.manifest, kitName, metadata.kitReleaseDigests, signer) : null;
   const manifestHex = await sha256Hex(signed.bytes);
   await putCreateOnly(deps.bucket, artifactKey(artifactHex), body, {
     sha256Hex: artifactHex,
@@ -189,7 +195,8 @@ async function ingest(request: Request, params: Params, deps: IngestDeps, prepar
     manifestKey: manifestKey(manifestHex),
     sourceProvenance: metadata.sourceProvenance,
     execSummary: exec.summary,
-    kit: kitOfRelease(metadata),
+    kit: kitName,
+    kitBinding,
     createdAt: now.getTime(),
   });
   if (outcome === "conflict") {
@@ -202,7 +209,7 @@ async function ingest(request: Request, params: Params, deps: IngestDeps, prepar
     const winner = await findRelease(deps.db, name.identity, metadata.version);
     // The release insert matched no package row: one with this name was created concurrently by another publisher or kind.
     if (winner === null) throw releaseError(409, "release.kind_conflict", `${name.identity} was created concurrently with another kind or publisher`);
-    return existingOutcome(name.identity, metadata.version, winner, tree.digest, kit, visibility);
+    return existingOutcome(deps.db, metadata.kitReleaseDigests, name.identity, metadata.version, winner, tree.digest, kit, visibility);
   }
   return Response.json({
     identity: name.identity,
@@ -217,6 +224,7 @@ async function ingest(request: Request, params: Params, deps: IngestDeps, prepar
     findings: scan.findings,
     exec: exec.summary,
     warnings: exec.warnings,
+    ...(kitBinding === null ? {} : { kitBinding: { kit: kitBinding.kit, kitReleaseDigests: kitBinding.digests } }),
   });
 }
 

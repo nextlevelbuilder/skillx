@@ -12,6 +12,7 @@ export default defineConfig({
     "./app/lib/db/collections-schema.ts",
     "./app/lib/db/personal-kits-schema.ts",
     "./app/lib/db/agentkit-link-schema.ts",
+    "./app/lib/db/kit-binding-schema.ts",
   ],
   dialect: "sqlite",
 });

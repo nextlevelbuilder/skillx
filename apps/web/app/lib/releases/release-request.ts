@@ -7,7 +7,8 @@ import { PACKAGE_KINDS, PACKAGE_NAME_PATTERN, PACKAGE_VISIBILITIES, RELEASE_CHAN
 import type { PackageKind, PackageVisibility, ReleaseChannel, ReleaseProvenance, ReleaseProvider, ReleaseSourceProvenance } from "@skillx/contracts";
 import { ERROR_CODES, SkillTreeError, checkDirectoryAlias, checkPublisher, validateIdentity } from "@skillx/skill-tree";
 import { releaseError } from "./release-http";
-import { parseKitReleaseName, parseProvenance, treeErrorToHttp } from "./release-kit";
+import { kitOfRelease, parseKitReleaseName, parseProvenance, treeErrorToHttp } from "./release-kit";
+import { parseKitReleaseDigests } from "./kit-binding-store";
 import { MAX_RELEASE_METADATA_HEADER_BYTES } from "./release-limits";
 
 export const RELEASE_METADATA_HEADER = "X-SkillX-Release";
@@ -29,9 +30,11 @@ export interface ReleaseMetadata {
   provenance: ReleaseProvenance | null;
   /** The visibility the caller asked for; null when omitted (see `publishVisibility`). */
   visibility: PackageVisibility | null;
+  /** agentkit.best kit release digests this kit release ships in, sorted; null when not declared (kit-binding-store.ts). */
+  kitReleaseDigests: string[] | null;
 }
 
-const METADATA_FIELDS = new Set(["version", "channel", "kind", "sourceProvenance", "declaredScripts", "provenance", "visibility"]);
+const METADATA_FIELDS = new Set(["version", "channel", "kind", "sourceProvenance", "declaredScripts", "provenance", "visibility", "kitReleaseDigests"]);
 /** The AgentKit alias prefixes (`ak-plan`, `ak:plan`), compared with ASCII case folding. */
 const RESERVED_ALIAS_PREFIX = /^ak[-:]/i;
 
@@ -131,7 +134,7 @@ export function parseReleaseMetadata(header: string | null): ReleaseMetadata {
   if (!Array.isArray(scripts) || !scripts.every((s) => typeof s === "string")) {
     throw invalidMetadata("declaredScripts must be an array of file paths");
   }
-  return {
+  const metadata = {
     version: raw.version,
     channel: oneOf(RELEASE_CHANNELS, raw.channel, "stable", "channel"),
     kind: oneOf(PACKAGE_KINDS, raw.kind, "skill", "kind"),
@@ -140,6 +143,7 @@ export function parseReleaseMetadata(header: string | null): ReleaseMetadata {
     provenance: parseProvenance(raw.provenance),
     visibility: raw.visibility === undefined ? null : oneOf(PACKAGE_VISIBILITIES, raw.visibility, "private", "visibility"),
   };
+  return { ...metadata, kitReleaseDigests: parseKitReleaseDigests(raw.kitReleaseDigests, kitOfRelease(metadata)) };
 }
 
 /**
