@@ -13,7 +13,9 @@
  *   Redemption re-applies the access rules for the same viewer and requires
  *   the minting key to be unrevoked, so a revoked key or entitlement, a
  *   quarantine or a suspended publisher stops a URL that was already issued.
- *   Answers are `no-store`.
+ *   Answers are `no-store`. A URL minted under an AgentKit entitlement lease
+ *   carries the lease's packages instead of a viewer, expires no later than
+ *   the lease, and is redeemed against those packages.
  *
  * The public artifact path (`/api/v1/releases/:digest/artifact`) is
  * unchanged. Without the secret, minting is `503 download_url.unavailable`
@@ -27,6 +29,8 @@ import { checkReleaseRateLimit, rateLimitCaller } from "./release-rate-limit";
 import { artifactResponse, resolveDigestTarget, serveReleaseRead } from "./release-read";
 import type { ReadContext } from "./release-read";
 import { signToken, tokenSecret, verifyToken } from "./release-tokens";
+import { entitlementRequired, leasesEnabled } from "~/lib/agentkit/entitlement-lease";
+import type { LeasePackage } from "~/lib/agentkit/entitlement-lease";
 
 export const DOWNLOAD_URL_TTL_MS = 5 * 60_000;
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -42,7 +46,11 @@ export function serveDownloadUrlMint(request: Request, env: Env, params: Params,
     const release = await resolveDigestTarget(ctx, params);
     const secret = tokenSecret(env);
     if (secret === null) throw releaseError(503, "download_url.unavailable", "signed download URLs are not configured");
-    const exp = now().getTime() + DOWNLOAD_URL_TTL_MS;
+    // A URL minted under a lease carries its packages and never outlives it.
+    const leaseEnd = ctx.lease ? ctx.lease.expiresAt * 1000 : Number.POSITIVE_INFINITY;
+    // Within the verifier's clock skew a lease can be accepted after its end: never mint a dead URL.
+    if (leaseEnd <= now().getTime()) throw entitlementRequired("the AgentKit lease has ended; request a new lease from agentkit.best and retry");
+    const exp = Math.min(now().getTime() + DOWNLOAD_URL_TTL_MS, leaseEnd);
     const token = await signToken(secret, "artifact-download", {
       v: 1,
       d: release.releaseDigest,
@@ -50,6 +58,7 @@ export function serveDownloadUrlMint(request: Request, env: Env, params: Params,
       n: release.version,
       u: ctx.userId,
       k: ctx.keyId ?? null,
+      ...(ctx.lease ? { l: ctx.lease.packages } : {}),
       exp,
     });
     const origin = new URL(request.url).origin;
@@ -68,16 +77,25 @@ export function serveDownloadUrlMint(request: Request, env: Env, params: Params,
   });
 }
 
+/** The lease packages a token carries; it was signed by this server, so only the shape is checked. */
+function leasePackagesOf(value: unknown): LeasePackage[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const ok = value.every((p: unknown) => typeof (p as LeasePackage)?.id === "string" && typeof (p as LeasePackage)?.digest === "string");
+  return ok ? (value as LeasePackage[]) : null;
+}
+
 function parsePayload(payload: Record<string, unknown> | null) {
   if (payload === null || payload.v !== 1) return null;
-  const { d, i, n, u, k } = payload;
+  const { d, i, n, u, k, l } = payload;
   if (typeof d !== "string" || !RELEASE_DIGEST_PATTERN.test(d)) return null;
   if (typeof i !== "string" || !PACKAGE_NAME_PATTERN.test(i)) return null;
   if (typeof n !== "string" || !RELEASE_VERSION_PATTERN.test(n)) return null;
   if (u !== null && typeof u !== "string") return null;
   // `k` is absent only from URLs minted before it existed (they expire within the TTL).
   if (k !== undefined && k !== null && (typeof k !== "string" || k === "" || u === null)) return null;
-  return { digest: d, identity: i, version: n, userId: u as string | null, keyId: (k ?? null) as string | null };
+  const lease = l === undefined ? null : leasePackagesOf(l);
+  if (l !== undefined && (lease === null || u !== null)) return null;
+  return { digest: d, identity: i, version: n, userId: u as string | null, keyId: (k ?? null) as string | null, lease };
 }
 
 /** The minting key is still unrevoked and still belongs to the viewer. */
@@ -102,7 +120,9 @@ export async function serveDownloadRedeem(request: Request, env: Env, params: Pa
     if (target === null) throw notFound();
     // A URL minted with an API key dies with the key: revocation answers like an unknown release.
     if (target.keyId !== null && !(await keyStillValid(env.DB, target.keyId, target.userId!))) throw notFound();
-    const release = await resolveReleaseByDigest(env.DB, target.digest, target.userId, target.version, target.identity);
+    // A URL minted under a lease dies when leases are switched off (the kill switch).
+    if (target.lease !== null && !leasesEnabled(env)) throw notFound();
+    const release = await resolveReleaseByDigest(env.DB, target.digest, target.userId, target.version, target.identity, target.lease);
     return await artifactResponse({ db: env.DB, bucket: env.R2, userId: target.userId, request }, release, "no-store");
   } catch (error) {
     if (error instanceof ReleaseHttpError) return errorResponse(error);

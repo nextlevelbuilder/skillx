@@ -76,6 +76,7 @@ describe("request boundary", () => {
       declaredScripts: [],
       provenance: null,
       visibility: null,
+      kitReleaseDigests: null,
     });
     expect(parseReleaseMetadata(header({ version: "1.0.0", visibility: "private" })).visibility).toBe("private");
     expect(parseReleaseMetadata(header({ version: "1.0.0", visibility: "unlisted" })).visibility).toBe("unlisted");

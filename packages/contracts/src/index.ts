@@ -31,3 +31,4 @@ export * from "./sync-leaks";
 export * from "./install-lock";
 export * from "./collection-revision";
 export * from "./library";
+export * from "./kit-binding";

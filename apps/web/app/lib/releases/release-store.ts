@@ -6,6 +6,8 @@
  */
 import type { ExecSummary, PackageKind, PackageVisibility, ReleaseChannel, ReleaseSourceProvenance } from "@skillx/contracts";
 import { releaseError } from "./release-http";
+import { bindingStatements } from "./kit-binding-store";
+import type { KitBindingRecord } from "./kit-binding-store";
 
 export interface ExistingPackage {
   id: string;
@@ -49,6 +51,8 @@ export interface NewRelease {
   execSummary: ExecSummary | null;
   /** AgentKit kit of a kit release (`kitOfRelease`); set on a package without one, never changed (ingest refuses another kit). */
   kit?: string | null;
+  /** Signed kit binding written with the release (kit-binding-store.ts); null or absent for none. */
+  kitBinding?: KitBindingRecord | null;
   createdAt: number;
 }
 
@@ -155,6 +159,7 @@ export async function insertRelease(db: D1Database, release: NewRelease): Promis
         .bind(release.kit, release.identity, release.publisherId, releaseId),
     );
   }
+  if (release.kitBinding) statements.push(...bindingStatements(db, releaseId, release.kitBinding, release.createdAt));
   try {
     const results = await db.batch(statements);
     return (results[1]?.meta.changes ?? 0) === 1 ? "inserted" : "conflict";
