@@ -17,6 +17,14 @@ import { RPC, SERVER_NAME, SERVER_VERSION, rpcError, type JsonRpcId, type JsonRp
 /** Revisions served per request with `_meta`. Legacy 2025-06-18 is reachable only through `initialize`. */
 export const MODERN_PROTOCOL_VERSIONS = ["2026-07-28"] as const;
 
+/**
+ * Every revision this server supports, as `server/discover` and `-32022` name
+ * them. The 2026-07-28 versioning page lists a legacy revision in its own
+ * `supported` example: a dual-era client reads a legacy entry as "open with
+ * `initialize`", which is how 2025-06-18 is served here.
+ */
+export const SUPPORTED_PROTOCOL_VERSIONS = [...MODERN_PROTOCOL_VERSIONS, "2025-06-18"] as const;
+
 /** Handshake-era revisions; a request naming one in its header (and carrying no `_meta`) stays legacy. */
 const LEGACY_PROTOCOL_VERSIONS = new Set(["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"]);
 
@@ -52,8 +60,37 @@ export function requestMeta(rpc: JsonRpcRequest): Record<string, unknown> | null
 export function selectEra(request: Request, rpc: JsonRpcRequest): "legacy" | "modern" {
   if (rpc.method === "initialize") return "legacy";
   if (requestMeta(rpc)?.[META.protocolVersion] !== undefined) return "modern";
+  return headerEra(request);
+}
+
+/**
+ * The era a request's `MCP-Protocol-Version` header names, for answers given
+ * before the body is read (Origin, rate limit, body size, parse errors).
+ * Modern clients always send the header.
+ */
+export function headerEra(request: Request): "legacy" | "modern" {
   const header = request.headers.get("MCP-Protocol-Version");
   return header === null || LEGACY_PROTOCOL_VERSIONS.has(header.trim()) ? "legacy" : "modern";
+}
+
+/**
+ * Servers MUST validate `Origin` on all incoming connections (both eras): a
+ * present Origin must be this server's own. A missing Origin (non-browser
+ * clients) is allowed.
+ */
+export function originAllowed(request: Request): boolean {
+  const origin = request.headers.get("Origin");
+  return origin === null || origin === new URL(request.url).origin;
+}
+
+/**
+ * An error body for a request whose `id` is unknown. 2026-07-28 makes `id`
+ * optional on errors and omits it when there is none; the 2025-06-18 answer
+ * keeps `id: null`, unchanged for existing clients.
+ */
+export function unknownIdError(era: "legacy" | "modern", code: number, message: string, data?: unknown) {
+  const body = rpcError(null, code, message, data);
+  return era === "legacy" ? body : { jsonrpc: body.jsonrpc, error: body.error };
 }
 
 /**
@@ -82,11 +119,6 @@ const reject = (id: JsonRpcId, code: number, message: string, data?: unknown): M
  * rejection to send, or null when the request may be dispatched.
  */
 export function validateModernRequest(request: Request, rpc: JsonRpcRequest, id: JsonRpcId): ModernRejection | null {
-  const origin = request.headers.get("Origin");
-  if (origin !== null && origin !== new URL(request.url).origin) {
-    return { status: 403, body: rpcError(null, RPC.invalidRequest, "Origin not allowed") };
-  }
-
   const meta = requestMeta(rpc);
   const version = meta?.[META.protocolVersion];
   const header = request.headers.get("MCP-Protocol-Version");
@@ -120,7 +152,7 @@ export function validateModernRequest(request: Request, rpc: JsonRpcRequest, id:
 
 function unsupported(id: JsonRpcId, requested: string): ModernRejection {
   return reject(id, MODERN_RPC.unsupportedProtocolVersion, "Unsupported protocol version", {
-    supported: [...MODERN_PROTOCOL_VERSIONS],
+    supported: [...SUPPORTED_PROTOCOL_VERSIONS],
     requested,
   });
 }

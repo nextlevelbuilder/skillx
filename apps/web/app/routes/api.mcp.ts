@@ -24,6 +24,10 @@
  *   - the tool handlers are thin adapters over the same executors as the HTTP
  *     API and the CLI, so MCP cannot drift from them.
  *
+ * Both eras: a request whose `Origin` header is present and not this origin is
+ * refused with 403 before anything else (Streamable HTTP requires Origin
+ * validation on all incoming connections; a missing Origin is allowed).
+ *
  * Cost guards: a body above `MAX_MCP_BODY_BYTES` is refused with 413 before it
  * is parsed, and every request is counted per client IP on the existing
  * `RELEASE_READ_LIMITER` binding (under its own `mcp:` key, so it does not
@@ -37,7 +41,7 @@ import { checkReleaseRateLimit, rateLimitCaller } from "~/lib/releases/release-r
 import { readBoundedBody, MAX_MCP_BODY_BYTES } from "~/lib/mcp/request-body";
 import { TOOL_DEFINITIONS } from "~/lib/mcp/tools";
 import { runToolCall } from "~/lib/mcp/tool-call";
-import { selectEra, validateModernRequest } from "~/lib/mcp/modern-protocol";
+import { headerEra, originAllowed, selectEra, unknownIdError, validateModernRequest } from "~/lib/mcp/modern-protocol";
 import { dispatchModern } from "~/lib/mcp/modern-dispatch";
 import {
   MCP_PROTOCOL_VERSION,
@@ -63,31 +67,31 @@ const JSON_HEADERS = { "Content-Type": "application/json" };
 
 export async function action({ request, context }: ActionFunctionArgs) {
   const env = context.cloudflare.env as Env;
+  // Answers given before the body is read carry no request id: legacy keeps `id: null`, modern omits it.
+  const early = headerEra(request);
+  const fail = (status: number, code: number, message: string, data?: unknown, headers: Record<string, string> = {}) =>
+    Response.json(unknownIdError(early, code, message, data), { status, headers: { ...JSON_HEADERS, ...headers } });
+
+  // Both eras: a present Origin must be this origin (DNS rebinding); a missing one is allowed.
+  if (!originAllowed(request)) return fail(403, RPC.invalidRequest, "Origin not allowed");
 
   const limit = await checkReleaseRateLimit(env.RELEASE_READ_LIMITER, `mcp:${rateLimitCaller(request, null)}`);
   if (!limit.allowed) {
-    return Response.json(rpcError(null, RPC.rateLimited, "Too many requests"), {
-      status: 429,
-      headers: { ...JSON_HEADERS, "Retry-After": String(limit.retryAfterSeconds) },
-    });
+    return fail(429, RPC.rateLimited, "Too many requests", undefined, { "Retry-After": String(limit.retryAfterSeconds) });
   }
 
   const body = await readBoundedBody(request);
   if (!body.ok) {
     return body.reason === "too_large"
-      ? Response.json(
-          rpcError(null, RPC.invalidRequest, "Request body too large", { maxBytes: MAX_MCP_BODY_BYTES }),
-          { status: 413, headers: JSON_HEADERS },
-        )
-      : Response.json(rpcError(null, RPC.parseError, "Could not read request body"), {
-          status: 400,
-          headers: JSON_HEADERS,
-        });
+      ? fail(413, RPC.invalidRequest, "Request body too large", { maxBytes: MAX_MCP_BODY_BYTES })
+      : fail(400, RPC.parseError, "Could not read request body");
   }
 
   const parsed = parseRequest(body.text);
   if ("failure" in parsed) {
-    return Response.json(parsed.failure, { status: 400, headers: JSON_HEADERS });
+    const { failure } = parsed;
+    const answer = early === "modern" && failure.id === null ? { jsonrpc: failure.jsonrpc, error: failure.error } : failure;
+    return Response.json(answer, { status: 400, headers: JSON_HEADERS });
   }
 
   const { request: rpc } = parsed;
@@ -99,6 +103,8 @@ export async function action({ request, context }: ActionFunctionArgs) {
   }
 
   if (selectEra(request, rpc) === "modern") {
+    // 2026-07-28 ids are strings or numbers; anything else has no id to echo.
+    if (id === null) return Response.json(unknownIdError("modern", RPC.invalidRequest, "id must be a string or a number"), { status: 400, headers: JSON_HEADERS });
     const rejection = validateModernRequest(request, rpc, id);
     if (rejection !== null) return Response.json(rejection.body, { status: rejection.status, headers: JSON_HEADERS });
     return dispatchModern(request, env, rpc, id);

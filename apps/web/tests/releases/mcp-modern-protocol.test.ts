@@ -13,12 +13,12 @@ const SKILLS_ON = { SKILLX_RELEASES_API: "1" };
 const SERVER_INFO = { "io.modelcontextprotocol/serverInfo": { name: "skillx", version: expect.any(String) } };
 
 describe("server/discover", () => {
-  it("advertises 2026-07-28, tools, resources and the Skills extension with caching hints", async () => {
+  it("advertises 2026-07-28 (and the initialize-only 2025-06-18), tools, resources and the Skills extension with caching hints", async () => {
     const { status, json } = await modernCall(SKILLS_ON, "server/discover");
     expect(status).toBe(200);
     expect(json!.result).toMatchObject({
       resultType: "complete",
-      supportedVersions: [MODERN],
+      supportedVersions: [MODERN, "2025-06-18"],
       capabilities: { tools: {}, resources: {}, extensions: { "io.modelcontextprotocol/skills": {} } },
       ttlMs: expect.any(Number),
       cacheScope: "public",
@@ -45,7 +45,7 @@ describe("modern request validation", () => {
   it("answers an unsupported version with -32022 and the supported list", async () => {
     const { status, json } = await modernCall(SKILLS_ON, "server/discover", {}, { meta: modernMeta("1900-01-01"), headers: { "MCP-Protocol-Version": "1900-01-01" } });
     expect(status).toBe(400);
-    expect(json!.error).toEqual({ code: -32022, message: "Unsupported protocol version", data: { supported: [MODERN], requested: "1900-01-01" } });
+    expect(json!.error).toEqual({ code: -32022, message: "Unsupported protocol version", data: { supported: [MODERN, "2025-06-18"], requested: "1900-01-01" } });
   });
 
   it("refuses a modern header without per-request _meta as invalid params", async () => {
@@ -88,9 +88,35 @@ describe("modern request validation", () => {
     expect(json!.result.isError).toBe(true);
   });
 
-  it("refuses a foreign Origin with 403", async () => {
-    const { status } = await modernCall(SKILLS_ON, "tools/list", {}, { headers: { Origin: "https://evil.example" } });
+  it("refuses a foreign Origin with 403 and no id, and allows this origin", async () => {
+    const { status, json } = await modernCall(SKILLS_ON, "tools/list", {}, { headers: { Origin: "https://evil.example" } });
     expect(status).toBe(403);
+    expect(json).toEqual({ jsonrpc: "2.0", error: { code: -32600, message: "Origin not allowed" } });
+    const same = await modernCall(SKILLS_ON, "tools/list", {}, { headers: { Origin: "https://skillx.sh" } });
+    expect(same.status).toBe(200);
+  });
+
+  it("answers a rate-limit refusal with 429, Retry-After and the application code -31029, no id", async () => {
+    const limiter = { limit: async () => ({ success: false }) };
+    const { status, json } = await modernCall({ ...SKILLS_ON, RELEASE_READ_LIMITER: limiter }, "tools/list");
+    expect(status).toBe(429);
+    expect(json).toEqual({ jsonrpc: "2.0", error: { code: -31029, message: "Too many requests" } });
+  });
+
+  it("answers an oversized body with 413 and a malformed body with -32700, both without id", async () => {
+    const big = await postRaw(SKILLS_ON, `{"pad":"${"x".repeat(70 * 1024)}"}`, { "MCP-Protocol-Version": MODERN });
+    expect(big.status).toBe(413);
+    expect(big.json).toEqual({ jsonrpc: "2.0", error: { code: -32600, message: "Request body too large", data: { maxBytes: 64 * 1024 } } });
+    const garbled = await postRaw(SKILLS_ON, "{not json", { "MCP-Protocol-Version": MODERN });
+    expect(garbled.status).toBe(400);
+    expect(garbled.json).toEqual({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error" } });
+  });
+
+  it("refuses an id that is neither a string nor a number without echoing it", async () => {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: { x: 1 }, method: "tools/list", params: { _meta: modernMeta() } });
+    const { status, json } = await postRaw(SKILLS_ON, body, { "MCP-Protocol-Version": MODERN, "Mcp-Method": "tools/list" });
+    expect(status).toBe(400);
+    expect(json).toEqual({ jsonrpc: "2.0", error: { code: -32600, message: "id must be a string or a number" } });
   });
 
   it("answers an unimplemented method with 404 and -32601, and never answers the removed ping", async () => {
@@ -130,6 +156,21 @@ describe("legacy 2025-06-18 contract is unchanged", () => {
     expect(status).toBe(200);
     expect(json!.result.resultType).toBeUndefined();
     expect(json!.result.ttlMs).toBeUndefined();
+  });
+
+  it("refuses a foreign Origin on legacy requests too, keeping id: null, and allows a missing Origin", async () => {
+    const foreign = await postRaw(SKILLS_ON, '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}', { Origin: "https://evil.example" });
+    expect(foreign.status).toBe(403);
+    expect(foreign.json).toEqual({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Origin not allowed" } });
+    const none = await postRaw(SKILLS_ON, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}', { Origin: null });
+    expect(none.status).toBe(200);
+  });
+
+  it("keeps id: null and the shared -31029 code on a legacy 429", async () => {
+    const limiter = { limit: async () => ({ success: false }) };
+    const { status, json } = await postRaw({ ...SKILLS_ON, RELEASE_READ_LIMITER: limiter }, '{"jsonrpc":"2.0","id":1,"method":"tools/list"}');
+    expect(status).toBe(429);
+    expect(json).toEqual({ jsonrpc: "2.0", id: null, error: { code: -31029, message: "Too many requests" } });
   });
 
   it("never exposes a modern method to a legacy request", async () => {

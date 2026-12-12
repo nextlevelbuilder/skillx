@@ -38,8 +38,12 @@ export const RPC = {
   methodNotFound: -32601,
   invalidParams: -32602,
   internalError: -32603,
-  /** Implementation-defined server error range (-32000 to -32099): rate limited. */
-  rateLimited: -32029,
+  /**
+   * Rate limited. Application-defined, outside the JSON-RPC reserved range
+   * (-32768 to -32000): 2026-07-28 reserves -32020 to -32099 for codes the MCP
+   * specification defines, so the same code serves both eras.
+   */
+  rateLimited: -31029,
 } as const;
 
 export type JsonRpcId = string | number | null;

@@ -12,7 +12,7 @@
 
 import { releasesApiEnabled } from "~/lib/releases/release-limits";
 import { RPC, SERVER_INSTRUCTIONS, rpcError, rpcResult, type JsonRpcId, type JsonRpcRequest } from "./protocol";
-import { MODERN_PROTOCOL_VERSIONS, completeResult, type CacheHint } from "./modern-protocol";
+import { SUPPORTED_PROTOCOL_VERSIONS, completeResult, type CacheHint } from "./modern-protocol";
 import { resourcesList, resourcesRead, skillsGet, skillsList, type MethodOutcome } from "./skills/skill-methods";
 import { runToolCall } from "./tool-call";
 import { TOOL_DEFINITIONS } from "./tools";
@@ -41,7 +41,7 @@ function discover(env: Env) {
   const skills = releasesApiEnabled(env);
   return completeResult(
     {
-      supportedVersions: [...MODERN_PROTOCOL_VERSIONS],
+      supportedVersions: [...SUPPORTED_PROTOCOL_VERSIONS],
       capabilities: {
         tools: {},
         ...(skills ? { resources: {}, extensions: { [SKILLS_EXTENSION]: {} } } : {}),
