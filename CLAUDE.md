@@ -53,6 +53,7 @@ apps/web/app/
 └── app.css              # Tailwind + theme tokens
 
 plugins/skillx/          # Standalone Claude plugin (skill + MCP + evals), docs/claude-plugin.md
+plugins/skillx-chatgpt/  # OpenAI plugin directory package (read-only discovery skill + MCP), docs/chatgpt-plugin.md
 
 packages/cli/src/        # `skillx` npm package
 ├── commands/            # search, use, publish, report, config
@@ -86,7 +87,7 @@ pnpm db:migrate:remote    # Apply migrations to remote D1
 | `/skills/<slug>.md` | lib/markdown/skill-markdown-handler.ts, dispatched in `workers/app.ts` (React Router has no partial dynamic segment) | None; always anonymous, public cache |
 | `/llms.txt`, `/llms-full.txt` | llms-txt.ts, llms-full-txt.ts (`?limit=` snaps to fixed sizes; KV-cached per origin and size) | None; protected bodies withheld |
 | `/docs/harness`, `/docs/publishers` | docs-harness.tsx, docs-publishers.tsx | None |
-| `/api/mcp` | api.mcp.ts (read-only MCP over JSON-RPC: `search_packages`, `get_package`, `get_release`, `check_compatibility`, `get_kit`; 64 KiB body cap, `RELEASE_READ_LIMITER` under `mcp:`) | None; only `get_kit` reads an unscoped Key/Session (owner view) |
+| `/api/mcp` | api.mcp.ts (read-only MCP, dual-era: 2025-06-18 `initialize` + tools unchanged; 2026-07-28 stateless `_meta`/`Mcp-*` headers via lib/mcp/modern-*.ts: `server/discover`, tools, and with `SKILLX_RELEASES_API` `resources/list|read` + Skills extension (beta) `skills/list|get` over public immutable `skill` releases (lib/mcp/skills/); tools `search_packages`, `get_package`, `get_release`, `check_compatibility`, `get_kit`, `prepare_install`; Origin check on both eras, 64 KiB body cap, `RELEASE_READ_LIMITER` under `mcp:` (429 code `-31029`); docs/api-reference.md#post-apimcp) | None; only `get_kit` reads an unscoped Key/Session (owner view); Skills/resources are anonymous-only |
 | `/profile` | profile.tsx | Session |
 | `/settings` | settings.tsx | Session |
 | `/dashboard` | dashboard.tsx (creator dashboard: packages with visibility, version history, yank, delete/restore; kits with revisions, delete/restore; publish-CLI panel; a flag-off section says "unavailable") | Session |
@@ -172,6 +173,7 @@ Search algorithm: `./docs/search-algorithm.md`
 - **Releases are byte-exact** — the release publish API (`app/lib/releases/`) never sanitizes; the scan only picks `published` vs `quarantined`. R2 writes are create-only, the D1 row is written last. Only `@agentkit/*` kit releases (metadata `provenance.provider = "kit"`) are signed as `skillx.release/v2`; everything else stays v1, and a registry signature never yields `signed-kit` trust. Kit release slugs omit `ak-` (`@agentkit/ak-*` is 400; AgentKit maps `ak-<x>` to `@agentkit/<x>`), and clients need skillx-sh 0.7.0+ to verify v2. See `docs/api-reference.md#publishing-releases`.
 - **Same-origin on cookie mutations** — `SameSite=Lax` alone lets a sibling subdomain ride the session cookie, so a mutation a session can authenticate must refuse a foreign origin with `crossOriginRefusal` (`app/lib/auth/same-origin.ts`) before it writes. Session-only routes (rate, review, favorite, vote, user API keys) check first; routes that also take a Bearer key check only on the session path (register after `authenticateRequest`; every `resolveLimitedActor` caller — promote, review, collections, personal kits — and every `resolveOwnerActor` caller — release state, owner package/kit management —, 403 `cross_origin`). Add the check to any new cookie-authenticated mutation.
 - **Claude plugin** — `plugins/skillx/` is the only folder submitted to the Claude directory; keep everything it loads inside it. Run any CLI as `skillx` or an exact `npx --yes skillx-sh@<version>` pin, never `npx skillx` (a different npm package). Its skill must not trigger on unrelated tasks or load/install a catalog skill without the user's explicit yes. Before changing it, run `claude plugin validate plugins/skillx --profile directory --strict` and its eval suite (`docs/claude-plugin.md`).
+- **ChatGPT plugin** — `plugins/skillx-chatgpt/` is the OpenAI plugin directory package (ChatGPT and Codex): discovery only, it never installs, loads or runs a skill. Every `/api/mcp` tool must keep explicit `readOnlyHint`/`destructiveHint`/`openWorldHint` annotations, and the MCP origin `https://skillx.sh` cannot change once published. Before changing it, run `node tools/check-package.mjs` and `node tools/probe-live-catalog.mjs` there (`docs/chatgpt-plugin.md`).
 - **Content security scanning** — all SKILL.md content scanned for prompt injection, invisible chars, ANSI escapes, shell injection. `risk_label` column stores result ("safe"/"caution"/"danger"/"unknown"). Sanitization strips zero-width Unicode + ANSI escapes before storage.
 
 ## Deployment

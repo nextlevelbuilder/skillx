@@ -40,6 +40,7 @@ skillx/
 │   ├── .mcp.json                      # Read-only https://skillx.sh/api/mcp
 │   ├── skills/skillx/SKILL.md         # Search → evaluate → consent → use
 │   └── evals/                         # claude plugin eval cases (relevant vs unrelated)
+├── plugins/skillx-chatgpt/            # OpenAI plugin directory package, see docs/chatgpt-plugin.md
 ├── .claude/skills/
 │   ├── skill-creator/                 # Skill creation tool (v3.0.0, Apache-2.0)
 │   │   └── .claude-plugin/

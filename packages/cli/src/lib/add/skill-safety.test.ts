@@ -62,14 +62,23 @@ describe('front matter is data, never code', () => {
     expect(readFrontmatter(enc('---\n- a\n---\n')).ok).toBe(false);
   });
 
+  it('applies the registry parser: collection tags, warnings, unsafe integers and oversized blocks', () => {
+    expect(readFrontmatter(enc(skillMd('demo', 'x: !!set {a, b}\n')))).toEqual({ ok: false, reason: 'SKILL.md front matter uses YAML tags' });
+    expect(readFrontmatter(enc(skillMd('demo', 'x: !!float 1\n')))).toEqual({ ok: false, reason: 'SKILL.md front matter is not plain YAML' });
+    expect(readFrontmatter(enc(skillMd('demo', 'x: 12345678901234567890\n'))).ok).toBe(false);
+    expect(readFrontmatter(enc(skillMd('demo', 'name: again\n')))).toEqual({ ok: false, reason: 'SKILL.md front matter repeats a key' });
+    const huge = skillMd('demo', 'k: 1\n'.repeat(1000));
+    expect(readFrontmatter(enc(huge))).toEqual({ ok: false, reason: expect.stringContaining('larger than 64 KiB') });
+  });
+
   it('refuses alias abuse as a skipped skill instead of aborting discovery', () => {
     const laughs = 'a: &a [x, x, x, x, x, x, x, x, x]\nb: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a]\nc: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b]\nd: [*c, *c, *c, *c, *c, *c, *c, *c, *c]\n';
-    expect(readFrontmatter(enc(skillMd('bomb', laughs)))).toEqual({ ok: false, reason: 'SKILL.md front matter uses too many aliases' });
+    expect(readFrontmatter(enc(skillMd('bomb', laughs)))).toEqual({ ok: false, reason: 'SKILL.md front matter uses YAML anchors or aliases' });
     write('skills/bomb/SKILL.md', skillMd('bomb', laughs));
     write('skills/fine/SKILL.md', skillMd('fine'));
     const { skills, skipped } = discoverSkills(openLocalSource(root), '');
     expect(skills.map((s) => s.name)).toEqual(['fine']);
-    expect(skipped).toEqual([{ dir: 'skills/bomb', reason: 'SKILL.md front matter uses too many aliases' }]);
+    expect(skipped).toEqual([{ dir: 'skills/bomb', reason: 'SKILL.md front matter uses YAML anchors or aliases' }]);
   });
 
   it('accepts plain front matter with a BOM and CRLF', () => {

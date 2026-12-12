@@ -120,6 +120,14 @@ describe("tool catalog", () => {
     }
   });
 
+  it("declares every tool read-only, non-destructive and closed-world, explicitly", () => {
+    // Plugin directories reject a tool whose three hints are missing; every tool here only
+    // reads the SkillX catalog, so a write-capable tool must change this test on purpose.
+    for (const tool of TOOL_DEFINITIONS) {
+      expect(tool.annotations, tool.name).toEqual({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
+    }
+  });
+
   it("has a handler for every tool it advertises", () => {
     // A definition without a handler would be advertised and then refuse to run.
     for (const name of TOOL_NAMES) expect(isToolName(name), name).toBe(true);

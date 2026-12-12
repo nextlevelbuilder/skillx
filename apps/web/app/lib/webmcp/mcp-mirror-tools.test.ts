@@ -55,9 +55,9 @@ describe("WebMCP mirror of remote MCP tools", () => {
   });
 
   it("reports a JSON-RPC error and an unreadable body instead of a wrong shape", async () => {
-    const rpcError = JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32029, message: "Too many requests" } });
+    const rpcError = JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -31029, message: "Too many requests" } });
     const [, fromRpc] = createMcpMirrorTools({ fetchImpl: fixedFetch(rpcError, 429) });
-    expect(await fromRpc.execute({ package: "@a/b" })).toEqual({ isError: true, error: "Too many requests", rpcCode: -32029, status: 429 });
+    expect(await fromRpc.execute({ package: "@a/b" })).toEqual({ isError: true, error: "Too many requests", rpcCode: -31029, status: 429 });
 
     const [, fromHtml] = createMcpMirrorTools({ fetchImpl: fixedFetch("<html>", 502) });
     expect(await fromHtml.execute({ package: "@a/b" })).toMatchObject({ isError: true, status: 502 });

@@ -49,3 +49,6 @@ export type { KitOrigin, Provenance, Provider, Trust } from "./identity";
 
 export { frontmatterExposure, skillFileExposure } from "./exposure";
 export type { Exposure, ExposureResult } from "./exposure";
+
+export { FRONTMATTER_LIMITS, frontmatterBlock, parseStrictFrontmatter } from "./frontmatter";
+export type { FrontmatterRefusal, StrictFrontmatter } from "./frontmatter";

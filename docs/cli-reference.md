@@ -267,8 +267,11 @@ the one named, is an `integrity_error`.
 `SKILL.md` whose front matter (between a first `---` line and the next `---`
 line) is plain YAML with a non-empty `name` and `description`. The front matter
 is parsed as data only (YAML 1.2 core schema): a `---js`/`---javascript` fence
-is not front matter, and tags or duplicate keys reject the file, so nothing in
-a source ever runs. When the source (or `github:` path) is itself a skill, it
+is not front matter, so nothing in a source ever runs. The parser is the one the
+registry's MCP Skills extension uses (`@skillx/skill-tree` `parseStrictFrontmatter`):
+a block above 64 KiB or 1,000 lines, any YAML tag, an anchor or alias, a duplicate
+key, a parser warning, a non-string key or a number JSON cannot hold exactly
+rejects the file. When the source (or `github:` path) is itself a skill, it
 is the only one; otherwise every skill up to 6 directories deep counts,
 outside `.git`, other VCS and cache directories and `node_modules`, and a
 skill's own subdirectories are its content. Skills that cannot be installed are
