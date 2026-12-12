@@ -24,6 +24,7 @@ const h = vi.hoisted(() => {
     const promise = Promise.resolve(result);
     const chain = {
       from: () => chain,
+      set: () => chain,
       where: () => chain,
       orderBy: () => chain,
       limit: () => chain,
@@ -172,5 +173,26 @@ describe("GET /api/skills/:slug — route-level payload boundary", () => {
 
     expect(response.status).toBe(404);
     expect(body).not.toHaveProperty("skill");
+  });
+
+  it("reports the compatibility it just synced from GitHub in the same response", async () => {
+    const synced = `---\nname: find-skills\ndescription: d\ncompatible:\n  agentkit:\n    status: declared\n---\n${SKILL_MD}`;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(synced));
+    try {
+      queueReads(
+        skillRow({
+          content: "# Find Skills\n\n## Author\nvercel",
+          source_url: "https://github.com/vercel/skills/tree/main/find-skills",
+          compatibility_json: null,
+        }),
+        false,
+      );
+      const { body } = await callLoader();
+      const compatibility = body.compatibility as never as { declared: Array<{ runtime: string; status: string }> };
+      expect(compatibility.declared).toEqual([expect.objectContaining({ runtime: "agentkit", status: "declared" })]);
+      expect((body.skill as never as { compatibility_json: string }).compatibility_json).toBe('{"agentkit":{"status":"declared"}}');
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
