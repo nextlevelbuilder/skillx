@@ -2299,7 +2299,7 @@ A miss is `{ "found": false, "code": "not_found" }`. Invalid arguments are a too
 error with `details.code = "invalid_arguments"`; an unexpected failure is a tool
 error with `details.code = "internal_error"` (the cause is only logged).
 Guards (both eras, before the body is parsed): a request whose `Origin` header is present and
-not `https://skillx.sh` gets `403` with `-32600` (a missing `Origin` is allowed); request bodies
+different from the request's own origin (`https://skillx.sh` in production) gets `403` with `-32600` (a missing `Origin` is allowed); request bodies
 above 64 KiB get `413`; each client IP is counted on `RELEASE_READ_LIMITER` under an `mcp:` key
 and a refusal is `429` with `Retry-After` and the application-defined code `-31029` (a missing
 binding lets the request through). `-31029` sits outside the JSON-RPC reserved range: until

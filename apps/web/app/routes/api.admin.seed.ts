@@ -116,10 +116,9 @@ export async function action({ request, context }: ActionFunctionArgs) {
       // needs its own slug: the identity fragment keeps both reachable instead of failing the whole
       // seed run on the unique constraint. A slug held by the row being updated is not taken.
       const slugHeldByOther = rowBySlug && rowBySlug.id !== target?.id;
-      const finalSlug =
-        slugHeldByOther && !renamableBySlug
-          ? pickSlug(skillData.slug, identity.identity, new Set([rowBySlug.slug]))
-          : skillData.slug;
+      const finalSlug = slugHeldByOther
+        ? pickSlug(skillData.slug, identity.identity, new Set([rowBySlug.slug]))
+        : skillData.slug;
 
       // Declared in the SKILL.md frontmatter, else NULL (unknown); recomputed on every upsert.
       const compatibilityJson = listingCompatibilityJson(skillData.content);

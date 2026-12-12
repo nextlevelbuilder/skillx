@@ -66,4 +66,20 @@ describe("POST /api/admin/seed slug stability", () => {
     expect(slugs[0]).toBe("deploy-helper");
     expect(slugs[1]).not.toBe("deploy-helper");
   });
+
+  it("gives an existing identity a fresh slug when a different legacy row holds the requested one", async () => {
+    await seed([seedRecord({ slug: "deploy-x" })]);
+    const now = Date.now();
+    await d1
+      .prepare("INSERT INTO skills (id, name, slug, description, content, author, category, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind("legacy-1", "Legacy", "deploy-helper", "d", "# legacy", "someone", "devops", now, now)
+      .run();
+
+    const res = await seed([seedRecord()]);
+    expect(res.status).toBe(200);
+    const all = await rows();
+    expect(all.find((r) => r.id === "legacy-1")?.slug).toBe("deploy-helper");
+    const reseeded = all.find((r) => r.id !== "legacy-1");
+    expect(reseeded?.slug).not.toBe("deploy-helper");
+  });
 });
