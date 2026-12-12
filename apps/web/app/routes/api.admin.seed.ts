@@ -114,9 +114,10 @@ export async function action({ request, context }: ActionFunctionArgs) {
 
       // The requested slug can also be held by a different skill. This is then a new skill that
       // needs its own slug: the identity fragment keeps both reachable instead of failing the whole
-      // seed run on the unique constraint.
+      // seed run on the unique constraint. A slug held by the row being updated is not taken.
+      const slugHeldByOther = rowBySlug && rowBySlug.id !== target?.id;
       const finalSlug =
-        rowBySlug && !renamableBySlug
+        slugHeldByOther && !renamableBySlug
           ? pickSlug(skillData.slug, identity.identity, new Set([rowBySlug.slug]))
           : skillData.slug;
 
