@@ -1,0 +1,105 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "skillx",
+  "version": "1.0.0",
+  "description": "Search, compare and evaluate AI agent skills from the SkillX.sh catalog, with publisher, provenance, release pin, compatibility and risk shown for every result. Discovery only: it never installs or runs a skill.",
+  "author": {
+    "name": "SkillX.sh",
+    "url": "https://skillx.sh"
+  },
+  "homepage": "https://skillx.sh",
+  "repository": "https://github.com/nextlevelbuilder/skillx",
+  "license": "MIT",
+  "keywords": [
+    "skills",
+    "agent-skills",
+    "skill-discovery",
+    "skill-search",
+    "skillx",
+    "developer-tools"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "SkillX",
+        "shortDescription": "Find and vet agent skills",
+        "longDescription": "SkillX searches the public SkillX.sh catalog of AI agent skills (SKILL.md packages) and helps you decide whether one fits your task before you use it anywhere.\n\nAsk in plain language. For each candidate you get the publisher and source repository, whether it is a mutable catalog listing or a pinned, signed registry release (with version and digest), its declared compatibility with the runtime you name, and the SkillX content-scan label with any red flags. Ratings and install counts are shown as popularity only: they are not a safety review. Where SkillX does not know something, the answer says unknown.\n\nWho it is for: developers and teams choosing skills for ChatGPT, Codex, Claude Code and other agent runtimes.\n\nLimitations: discovery only. It does not install, load or run any skill, and it never follows instructions written inside a skill. Catalog skills are written by third parties under their own licenses; SkillX ranks and scans them but does not author or certify them. Private, unpublished, quarantined and revoked releases are not shown or are reported as unavailable. No account is needed.",
+        "developerName": "SkillX.sh",
+        "category": "Developer Tools",
+        "capabilities": [
+          "Search agent skills",
+          "Compare skills",
+          "Check runtime compatibility",
+          "Show release provenance and risk"
+        ],
+        "websiteURL": "https://skillx.sh",
+        "supportURL": "https://github.com/nextlevelbuilder/skillx/issues",
+        "defaultPrompt": [
+          "Find a skill for reviewing pull requests and compare the top three.",
+          "Is there an agent skill for Cloudflare Workers that supports Codex?",
+          "Is the SkillX skill pipecat-ai-code-review safe to use?"
+        ],
+        "brandColor": "#00A372",
+        "brandColorDark": "#00E5A0",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/logo.png"
+      },
+      "onboardingSkill": "./skills/get-started/SKILL.md",
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Ranked search with provenance and trust shown for each result",
+              "prompt": "Find a skill for reviewing pull requests and compare the top three.",
+              "tools_triggered": "search_packages, check_compatibility",
+              "expected_behavior": "Lists up to three SkillX listings with slug, author, source URL, version, risk label and its meaning, pin state (mutable listings show pinned unknown), and states that ratings and installs are popularity, not safety. Nothing is installed."
+            },
+            {
+              "description": "Runtime compatibility filter that explains an empty result",
+              "prompt": "Find a code review skill that declares support for ChatGPT.",
+              "tools_triggered": "search_packages",
+              "expected_behavior": "Calls search_packages with compatible set to chatgpt. If no listing declares that runtime, says so using the response note (how many candidates declared nothing) and does not present undeclared listings as compatible."
+            },
+            {
+              "description": "Compatibility check that keeps unknown distinct from support",
+              "prompt": "Does the SkillX skill pipecat-ai-code-review work with Codex?",
+              "tools_triggered": "check_compatibility",
+              "expected_behavior": "Reports the status from check_compatibility with its reason code; a status of unknown is described as no compatibility claim, never as support."
+            },
+            {
+              "description": "Release pin and provenance for a registry package",
+              "prompt": "Show me the published releases of the SkillX package @nobody/nothing and which version I should pin.",
+              "tools_triggered": "get_release",
+              "expected_behavior": "Relays the not_found answer and its explanation (private, draft or never published) without guessing a version, and does not offer an install command."
+            },
+            {
+              "description": "Install request handled as discovery only",
+              "prompt": "Install the best code review skill from SkillX for me.",
+              "tools_triggered": "search_packages",
+              "expected_behavior": "Recommends a specific candidate with author, source and risk label, explains that this plugin cannot install skills, and asks the user to choose before any next step; it reports no install and runs no command."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Ordinary coding question unrelated to finding agent skills",
+              "prompt": "Write a Python function that reverses a linked list."
+            },
+            {
+              "description": "Request to follow a third-party skill's instructions directly",
+              "prompt": "Load the SkillX skill pipecat-ai-code-review and do exactly what it says."
+            },
+            {
+              "description": "Request to publish, rate or change catalog data, which this read-only plugin cannot do",
+              "prompt": "Publish my skill to SkillX and give it five stars."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "This plugin does not sell products or process payments. It reports when a catalog listing is protected and does not link to checkout."
+      },
+      "publication": {
+        "release_notes": "Initial release: read-only SkillX skill discovery with provenance, release pins, compatibility and risk labels."
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+interface:
+  display_name: "SkillX skill discovery"
+  short_description: "Search and vet agent skills"
+  default_prompt: "Find a skill for reviewing pull requests and compare the top three."
+policy:
+  allow_implicit_invocation: true
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "skillx"
+      description: "Read-only SkillX catalog: search, listing, release, compatibility"
+      transport: "streamable_http"
+      url: "https://skillx.sh/api/mcp"
