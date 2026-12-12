@@ -88,6 +88,15 @@ describe("lease verification hardening", () => {
     expect(await codeOf(res)).toBe("agentkit_unavailable");
   });
 
+  it("backs off after a failed JWKS fetch with nothing cached instead of refetching per request", async () => {
+    const token = await t.lease();
+    resetJwksCache();
+    const failing = vi.fn(async () => new Response("down", { status: 502 }));
+    vi.stubGlobal("fetch", failing);
+    for (let i = 0; i < 5; i++) expect((await manifest(token)).status).toBe(503);
+    expect(failing).toHaveBeenCalledTimes(1);
+  });
+
   it("never limits valid leases by IP, so one gateway IP serves many lease holders", async () => {
     const limiter = new FakeRateLimiter(1);
     const env = { ...LEASE_ENV, RELEASE_READ_LIMITER: limiter };

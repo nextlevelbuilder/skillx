@@ -13,6 +13,8 @@ const JWKS_TTL_MS = 10 * 60_000;
 /** An unknown `kid` refetches the JWKS at most this often (key rotation without a fetch storm). */
 const JWKS_REFETCH_MS = 30_000;
 const JWKS_TIMEOUT_MS = 5_000;
+/** With nothing cached, a failed JWKS fetch is not retried for this long; requests meanwhile fail fast. */
+const JWKS_FAILURE_BACKOFF_MS = 5_000;
 
 export const looksLikeJwt = (token: string) => JWT_SHAPE.test(token);
 
@@ -44,11 +46,14 @@ interface JwksCache {
 let cache: JwksCache | null = null;
 /** One JWKS fetch at a time per isolate. */
 let inflight: Promise<JwksCache> | null = null;
+/** The last failed fetch while nothing was cached, so an outage is not hammered. */
+let lastFailure: { issuer: string; at: number } | null = null;
 
 /** Test hook: forget the cached JWKS. */
 export function resetJwksCache(): void {
   cache = null;
   inflight = null;
+  lastFailure = null;
 }
 
 async function loadJwks(issuer: string, fetcher: typeof fetch): Promise<JwksCache> {
@@ -70,20 +75,28 @@ async function loadJwks(issuer: string, fetcher: typeof fetch): Promise<JwksCach
 /**
  * Keys of `issuer`, refetched when the cache is older than the TTL or lacks
  * `kid`, at most every `JWKS_REFETCH_MS`. A failed refetch keeps serving the
- * cached keys; it throws only when there is nothing cached for the issuer.
+ * cached keys; it throws only when there is nothing cached for the issuer,
+ * and then fails fast for `JWKS_FAILURE_BACKOFF_MS` before fetching again.
  */
 async function keyFor(issuer: string, kid: string, fetcher: typeof fetch): Promise<CryptoKey | undefined> {
   const now = Date.now();
   const current = cache !== null && cache.issuer === issuer ? cache : null;
   const wanted = current === null || now - current.fetchedAt > JWKS_TTL_MS || !current.keys.has(kid);
+  if (current === null && lastFailure !== null && lastFailure.issuer === issuer && now - lastFailure.at < JWKS_FAILURE_BACKOFF_MS) {
+    throw new Error("JWKS unavailable (backing off after a failed fetch)");
+  }
   if (wanted && (current === null || now - current.attemptedAt > JWKS_REFETCH_MS)) {
     inflight ??= loadJwks(issuer, fetcher).finally(() => {
       inflight = null;
     });
     try {
       cache = await inflight;
+      lastFailure = null;
     } catch (error) {
-      if (current === null) throw error;
+      if (current === null) {
+        lastFailure = { issuer, at: Date.now() };
+        throw error;
+      }
       current.attemptedAt = now;
     }
   }

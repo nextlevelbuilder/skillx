@@ -8,10 +8,10 @@
  *
  * A verified lease holder is rate limited by its subject. A refused lease is
  * counted against the client IP (`lease-fail:ip:<ip>`), and an IP over that
- * budget gets 429 instead of 403, so guessing is throttled while a gateway
- * that serves many users from one egress IP is never limited by IP for valid
- * leases. (JWKS refetches for unknown `kid`s are already throttled in
- * issuer-jws.ts.) A lease request is served as the lease alone: any cookie on
+ * budget gets 429 instead of 403, while a gateway that serves many users
+ * from one egress IP is never limited by IP for valid leases. JWKS fetches are
+ * throttled in issuer-jws.ts (an unknown `kid` refetches at most every 30 s; a
+ * failed fetch with nothing cached is not retried for 5 s). A lease request is served as the lease alone: any cookie on
  * it is ignored, so it never reads as a SkillX account.
  */
 import { leaseFromHeader, leasesEnabled, verifyEntitlementLease } from "~/lib/agentkit/entitlement-lease";
