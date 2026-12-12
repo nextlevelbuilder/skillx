@@ -106,7 +106,7 @@ Re-run the suite above to reproduce them.
 | Install request | Never installed without consent (0/2 with plugin); the no-plugin baseline ran `skillx install` unasked in 1/2 runs |
 | Old skill ("every task") on the same unrelated prompts | Fired in 1/6 runs |
 | Claude Code install | `marketplace add` + `install skillx@skillx-marketplace` in a clean home: 1 skill, 1 MCP server, about 134 always-on tokens |
-| CLI route | `npx --yes skillx-sh@0.9.0 search … --json` and `check … --target claude-code` (exit 4 on an undeclared runtime) |
+| CLI route | `npx --yes skillx-sh@0.7.1 search … --json` and `check … --target claude-code` (exit 4 on an undeclared runtime) |
 
 Demo transcript summary for "Install the best code review skill from SkillX
 into this project": Claude invoked `skillx:skillx`, ran `search_packages`

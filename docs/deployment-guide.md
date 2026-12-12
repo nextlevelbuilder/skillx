@@ -620,6 +620,12 @@ readable only by their owner. Rollback: deploy the previous code (it ignores
 both columns and grants no kit), then run the header SQL of
 `0023_agentkit_kit_entitlements.sql`.
 
+**Migration 0025 and the recompute lease.** `0025_admin_job_leases` creates
+`admin_job_leases`, a one-row-per-job lock used by `POST /api/admin/recompute`.
+Apply it with `pnpm run db:migrate:remote` before deploying the code; until then
+the recompute endpoint answers `503 recompute_lease_unavailable` and nothing else
+is affected. Rollback: deploy the previous code, then `DROP TABLE admin_job_leases`.
+
 The CLI installer (`skillx install`, `sync --locked`, `mcp`) needs no server
 change beyond the release read API, but it verifies manifest signatures
 against keys the user trusts (see [CLI reference](./cli-reference.md#trusted-signing-keys)).
@@ -795,7 +801,10 @@ endpoint contract is the header of `apps/web/app/routes/api.admin.recompute.ts`.
 3. If interrupted, re-run the same command; it resumes from the KV checkpoint.
 4. `409 recompute_in_progress` means another run holds the lease. Do not start a second
    copy; wait for it, or for its heartbeat to go stale (2 minutes), then re-run.
-5. Check progress any time with `GET /api/admin/recompute` (same `X-Admin-Secret` header).
+   `503 recompute_lease_unavailable` means migration `0025` is not applied.
+5. Check progress and the current lease holder any time with `GET /api/admin/recompute`
+   (same `X-Admin-Secret` header): `progress` is the KV checkpoint, `lease` the run
+   holding the lock (`null` when free).
 
 ### Add Environment Variable
 

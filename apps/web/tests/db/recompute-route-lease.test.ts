@@ -9,12 +9,15 @@ vi.mock("~/lib/leaderboard/recompute-all-skills", () => ({
 }));
 vi.mock("~/lib/db", () => ({ getDb: () => ({}) }));
 
-const { action } = await import("~/routes/api.admin.recompute");
+const { action, loader } = await import("~/routes/api.admin.recompute");
 
 let d1: D1Database;
-const call = (query = "all=true") =>
+const call = (query = "all=true", run?: string) =>
   action({
-    request: new Request(`https://skillx.test/api/admin/recompute?${query}`, { method: "POST", headers: { "X-Admin-Secret": "s" } }),
+    request: new Request(`https://skillx.test/api/admin/recompute?${query}`, {
+      method: "POST",
+      headers: { "X-Admin-Secret": "s", ...(run ? { "X-Recompute-Run": run } : {}) },
+    }),
     context: { cloudflare: { env: { ADMIN_SECRET: "s", DB: d1, KV: {} } } },
     params: {},
   } as never) as Promise<Response>;
@@ -60,5 +63,42 @@ describe("POST /api/admin/recompute lease", () => {
     expect(((await res.json()) as { error: string }).error).toBe("recompute_superseded");
     expect(batch).toHaveBeenCalledTimes(1);
     expect((await currentLease(d1))?.runId).toBe("thief");
+  });
+
+  it("keeps a script run's lease between its requests and refuses a second copy", async () => {
+    batch.mockResolvedValue({ ...done, nextOffset: 10 });
+    expect((await call("batch=10", "run-aaaaaaaa")).status).toBe(200);
+    expect((await currentLease(d1))?.runId).toBe("run-aaaaaaaa");
+    expect((await call("batch=10", "run-bbbbbbbb")).status).toBe(409);
+    expect((await call("batch=10")).status).toBe(409);
+    batch.mockResolvedValue(done);
+    expect((await call("batch=10", "run-aaaaaaaa")).status).toBe(200);
+    expect(await currentLease(d1)).toBeNull();
+  });
+
+  it("answers JSON 503 when the lease table is missing", async () => {
+    await d1.prepare("DROP TABLE admin_job_leases").run();
+    const res = await call();
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { error: string }).error).toBe("recompute_lease_unavailable");
+    expect(batch).not.toHaveBeenCalled();
+  });
+
+  it("keeps a successful answer when releasing the lease fails", async () => {
+    batch.mockImplementationOnce(async () => {
+      await d1.prepare("DROP TABLE admin_job_leases").run();
+      return done;
+    });
+    expect((await call("batch=5")).status).toBe(200);
+  });
+
+  it("GET reports the lease holder", async () => {
+    await claimLease(d1, "holder-run");
+    const res = (await loader({
+      request: new Request("https://skillx.test/api/admin/recompute", { headers: { "X-Admin-Secret": "s" } }),
+      context: { cloudflare: { env: { ADMIN_SECRET: "s", DB: d1, KV: {} } } },
+      params: {},
+    } as never)) as Response;
+    expect(((await res.json()) as { lease: { runId: string } }).lease.runId).toBe("holder-run");
   });
 });

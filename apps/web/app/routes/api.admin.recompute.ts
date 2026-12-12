@@ -12,7 +12,9 @@
  *                                          MAX_BATCHES_PER_REQUEST (50) per request
  *
  * Every POST holds the D1 recompute lease while it runs; an overlapping POST gets
- * 409 `recompute_in_progress` instead of sharing the KV checkpoint.
+ * 409 `recompute_in_progress` instead of sharing the KV checkpoint. A client that
+ * sends many requests passes the same `X-Recompute-Run: <id>` header on each: the
+ * lease then stays held between its requests until the run completes or goes stale.
  */
 
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
@@ -22,7 +24,7 @@ import {
   getRecomputeProgress,
 } from "~/lib/leaderboard/recompute-all-skills";
 import { parseBatchSize } from "~/lib/admin/batch-limit";
-import { claimLease, currentLease, releaseLease, renewLease } from "~/lib/leaderboard/recompute-lease";
+import { claimForRequest, currentLease, releaseLease, renewLease } from "~/lib/leaderboard/recompute-lease";
 
 /** Max batches per `all=true` request to avoid Worker CPU timeout */
 const MAX_BATCHES_PER_REQUEST = 50;
@@ -48,10 +50,18 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 
   const kv = (context.cloudflare.env as Record<string, unknown>).KV as KVNamespace;
   const progress = await getRecomputeProgress(kv);
+  let lease: { runId: string; lastHeartbeatAt: string } | null = null;
+  try {
+    const holder = await currentLease(context.cloudflare.env.DB as D1Database);
+    if (holder) lease = { runId: holder.runId, lastHeartbeatAt: new Date(holder.heartbeatAt).toISOString() };
+  } catch (error) {
+    console.error("Recompute lease read failed:", error);
+  }
 
   return Response.json({
     status: progress ? progress.status : "idle",
     progress,
+    lease,
   });
 }
 
@@ -72,19 +82,11 @@ export async function action({ request, context }: ActionFunctionArgs) {
   const db = getDb(d1);
   const kv = env.KV as KVNamespace;
 
-  const runId = crypto.randomUUID();
-  if (!(await claimLease(d1, runId))) {
-    const holder = await currentLease(d1);
-    return Response.json(
-      {
-        error: "recompute_in_progress",
-        message: "Another recompute run holds the lease. Wait for it, or check GET /api/admin/recompute.",
-        lastHeartbeatAt: holder ? new Date(holder.heartbeatAt).toISOString() : null,
-      },
-      { status: 409 },
-    );
-  }
+  const claim = await claimForRequest(d1, request.headers.get("X-Recompute-Run"));
+  if (claim instanceof Response) return claim;
+  const { runId, keepBetweenRequests } = claim;
 
+  let finished = true;
   try {
     if (runAll) {
       let totalProcessed = 0;
@@ -122,6 +124,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
         );
       }
 
+      finished = result.nextOffset === null;
       const hitLimit = batchCount >= MAX_BATCHES_PER_REQUEST && result.nextOffset !== null;
 
       return Response.json({
@@ -142,6 +145,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
       offset: offsetParam != null ? parseIntSafe(offsetParam, 0) : undefined,
       resume,
     });
+    finished = result.nextOffset === null;
 
     return Response.json({
       message:
@@ -163,6 +167,13 @@ export async function action({ request, context }: ActionFunctionArgs) {
       { status: 500 },
     );
   } finally {
-    await releaseLease(d1, runId);
+    // A multi-request run keeps its lease until its last batch; staleness frees it if it dies.
+    if (!keepBetweenRequests || finished) {
+      try {
+        await releaseLease(d1, runId);
+      } catch (error) {
+        console.error("Recompute lease release failed (it expires after 2 minutes):", error);
+      }
+    }
   }
 }

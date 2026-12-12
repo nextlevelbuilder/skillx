@@ -12,12 +12,17 @@ DELAY="${DELAY:-1}" # seconds between batches
 
 # The endpoint clamps batch to 1..500 (apps/web/app/lib/admin/batch-limit.ts); refuse
 # anything else here instead of letting the server silently substitute its default.
-if ! [[ "$BATCH_SIZE" =~ ^[0-9]+$ ]] || [ "$BATCH_SIZE" -lt 1 ] || [ "$BATCH_SIZE" -gt 500 ]; then
+if ! [[ "$BATCH_SIZE" =~ ^[0-9]{1,3}$ ]] || [ "$BATCH_SIZE" -lt 1 ] || [ "$BATCH_SIZE" -gt 500 ]; then
   echo "batch_size must be an integer from 1 to 500 (got: $BATCH_SIZE)" >&2
   exit 2
 fi
 
-echo "Starting recompute (batch=$BATCH_SIZE, resume=true)"
+# One run id for every request, so the server's lease covers this whole run and a
+# second copy of the script is refused between our requests too. DELAY must stay
+# well under the 2-minute lease staleness.
+RUN_ID="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+
+echo "Starting recompute (batch=$BATCH_SIZE, resume=true, run=$RUN_ID)"
 echo "API: $API_URL"
 echo ""
 
@@ -37,7 +42,7 @@ while true; do
     URL="${API_URL}?batch=${BATCH_SIZE}&${RESUME_FLAG}"
   fi
 
-  RESPONSE=$(curl -s -X POST -H "X-Admin-Secret: ${SECRET}" "$URL")
+  RESPONSE=$(curl -s -X POST -H "X-Admin-Secret: ${SECRET}" -H "X-Recompute-Run: ${RUN_ID}" "$URL")
 
   # Check for error
   ERROR=$(echo "$RESPONSE" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('error',''))" 2>/dev/null || echo "parse_error")
