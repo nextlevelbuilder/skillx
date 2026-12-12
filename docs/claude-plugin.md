@@ -40,7 +40,7 @@ marketplace entries under their own authors and licenses.
   use an agent skill. The previous description, "Use this skill in every task",
   is gone.
 - **Routes**: MCP tools first, then the CLI (`skillx`, or the exact pin
-  `npx --yes skillx-sh@0.7.1`), then web fetch of `/api/search` and
+  `npx --yes skillx-sh@0.9.0`), then web fetch of `/api/search` and
   `/skills/<slug>.md`. The npm package `skillx` is a different project and must
   never be run.
 - **Consent**: loading a SKILL.md's instructions, `skillx install`, running a

@@ -256,3 +256,11 @@ export const apiKeys = sqliteTable(
     index("idx_api_keys_hash").on(table.key_hash),
   ]
 );
+
+// Single-row leases for admin jobs that must not overlap (e.g. bulk leaderboard recompute).
+// A run claims its job row with a conditional upsert and refreshes heartbeat_at per batch.
+export const adminJobLeases = sqliteTable("admin_job_leases", {
+  job: text("job").primaryKey(),
+  run_id: text("run_id").notNull(),
+  heartbeat_at: integer("heartbeat_at").notNull(), // epoch ms
+});

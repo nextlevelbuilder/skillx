@@ -176,6 +176,13 @@
       "when": 1796277992065,
       "tag": "0024_security_attestations",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797092480390,
+      "tag": "0025_admin_job_leases",
+      "breakpoints": true
     }
   ]
 }

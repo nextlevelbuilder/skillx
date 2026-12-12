@@ -36,7 +36,7 @@ published release; most catalog listings can be loaded but not installed.
 - Network access to `https://skillx.sh`.
 - Optional, Claude Code only: Node.js 22+ for the CLI. The skill uses an
   installed `skillx` binary when present, otherwise the exact pinned package
-  `npx --yes skillx-sh@0.7.1`. The npm package `skillx` (without `-sh`) is an
+  `npx --yes skillx-sh@0.9.0`. The npm package `skillx` (without `-sh`) is an
   unrelated project and is never used.
 - Optional: a SkillX API key, only for `skillx report`, publishing and private
   listings. The plugin never asks you to paste a key into chat.
@@ -48,7 +48,7 @@ published release; most catalog listings can be loaded but not installed.
   `/skills/<slug>.md`). skillx.sh sends the search query to Cloudflare Workers
   AI to embed it for semantic search. No account is needed and no local files
   are sent.
-- **CLI**: `npx` downloads `skillx-sh@0.7.1` from the npm registry the first time.
+- **CLI**: `npx` downloads `skillx-sh@0.9.0` from the npm registry the first time.
   The CLI keeps an anonymous device ID in its config file (`skillx config show`
   prints it; `~/.config/skillx-nodejs/config.json` on Linux), and
   `skillx use` counts one install for the skill it prints, sending that device ID

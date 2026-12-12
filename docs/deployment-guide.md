@@ -620,6 +620,12 @@ readable only by their owner. Rollback: deploy the previous code (it ignores
 both columns and grants no kit), then run the header SQL of
 `0023_agentkit_kit_entitlements.sql`.
 
+**Migration 0025 and the recompute lease.** `0025_admin_job_leases` creates
+`admin_job_leases`, a one-row-per-job lock used by `POST /api/admin/recompute`.
+Apply it with `pnpm run db:migrate:remote` before deploying the code; until then
+the recompute endpoint answers `503 recompute_lease_unavailable` and nothing else
+is affected. Rollback: deploy the previous code, then `DROP TABLE admin_job_leases`.
+
 The CLI installer (`skillx install`, `sync --locked`, `mcp`) needs no server
 change beyond the release read API, but it verifies manifest signatures
 against keys the user trusts (see [CLI reference](./cli-reference.md#trusted-signing-keys)).
@@ -780,6 +786,27 @@ wrangler deploy --name skillx-web
 # Verify
 curl https://skillx.sh/api/search?query=test
 ```
+
+### Recompute Leaderboard Scores
+
+Run after changing the scoring formula or bulk-importing skills. The driver is
+`scripts/run-recompute.sh`; its usage and options are in
+[`scripts/README.md`](../scripts/README.md#leaderboard-recompute-operations), and the
+endpoint contract is the header of `apps/web/app/routes/api.admin.recompute.ts`.
+
+1. Apply migrations first (`pnpm --filter web db:migrate:remote`): the endpoint needs
+   `admin_job_leases` (migration `0025_admin_job_leases`) and answers 500 without it.
+2. `ADMIN_SECRET=… ./scripts/run-recompute.sh [batch_size]` — batch size is bounded by
+   `RECOMPUTE_BATCH_LIMIT` (`apps/web/app/lib/admin/batch-limit.ts`).
+3. If interrupted, re-run it with `RECOMPUTE_RUN_ID=<the run id it printed>` (the
+   script prints the exact command); it resumes from the KV checkpoint under the same
+   lease. Without the id, a re-run waits up to 2 minutes for the old lease to go stale.
+4. `409 recompute_in_progress` means another run holds the lease. Do not start a second
+   copy; wait for it, or for its heartbeat to go stale (2 minutes), then re-run.
+   `503 recompute_lease_unavailable` means migration `0025` is not applied.
+5. Check progress and the current lease holder any time with `GET /api/admin/recompute`
+   (same `X-Admin-Secret` header): `progress` is the KV checkpoint, `lease` the run
+   holding the lock (`null` when free).
 
 ### Add Environment Variable
 
