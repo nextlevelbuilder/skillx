@@ -133,7 +133,8 @@ export default function DocsPublishers() {
           </pre>
           <p className="mt-4 text-sm text-sx-fg-muted">
             Runtime ids are lowercase slugs (<code>claude-code</code>), at most 32 runtimes; ranges are
-            one line of up to 128 characters. An invalid declaration, even one bad runtime, is stored as nothing and
+            one line of up to 128 characters; only <code>status</code>, <code>versions</code>, <code>scopes</code>{" "}
+            and <code>requires</code> are allowed. An invalid declaration, even one bad runtime, is stored as nothing and
             shows as <span className="text-sx-fg">unknown</span>; it never fails the publish. SkillX
             never guesses compatibility from your skill&apos;s text.
           </p>
