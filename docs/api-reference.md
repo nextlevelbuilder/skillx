@@ -2294,15 +2294,31 @@ text.
 A miss is `{ "found": false, "code": "not_found" }`. Invalid arguments are a tool
 error with `details.code = "invalid_arguments"`; an unexpected failure is a tool
 error with `details.code = "internal_error"` (the cause is only logged).
-Guards: request bodies above 64 KiB get `413`; each client IP is counted on
-`RELEASE_READ_LIMITER` under an `mcp:` key and a refusal is `429` with
-`Retry-After` (a missing binding lets the request through).
+Guards (both eras, before the body is parsed): a request whose `Origin` header is present and
+not `https://skillx.sh` gets `403` with `-32600` (a missing `Origin` is allowed); request bodies
+above 64 KiB get `413`; each client IP is counted on `RELEASE_READ_LIMITER` under an `mcp:` key
+and a refusal is `429` with `Retry-After` and the application-defined code `-31029` (a missing
+binding lets the request through). `-31029` sits outside the JSON-RPC reserved range: until
+this release the code was `-32029`, which 2026-07-28 reserves for the MCP specification. These
+early answers know no request id: a 2025-06-18 client gets `id: null`; a request whose
+`MCP-Protocol-Version` header names a modern revision gets no `id` member, as 2026-07-28
+errors allow.
 
 #### MCP 2026-07-28: stateless requests and Skills
 
 Implements the published [2026-07-28 revision](https://modelcontextprotocol.io/specification/2026-07-28)
-and the [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview)
-(`io.modelcontextprotocol/skills`, SEP-2640) in `app/lib/mcp/modern-*.ts` and `app/lib/mcp/skills/`.
+and the **Skills extension (beta)** (`io.modelcontextprotocol/skills`,
+[SEP-2640](https://modelcontextprotocol.io/seps/2640-skills-extension.md)) in
+`app/lib/mcp/modern-*.ts` and `app/lib/mcp/skills/`. The extension specification is published
+only under `specification/beta/`; this server follows the revision at ext-skills commit
+[`ff22433`](https://github.com/modelcontextprotocol/ext-skills/blob/ff224337b01f0c9b18b81dcf99eefe66e9a52b5c/specification/beta/skills.mdx)
+and may change with it ([overview](https://modelcontextprotocol.io/extensions/skills/overview)).
+
+**Not built yet.** This surface is anonymous and request/response only. OAuth 2.1 protected
+resource metadata for `/api/mcp` (RFC 9728 / RFC 8707 audience, scopes, `401`/`403` step-up),
+authenticated per-principal listings of private or entitled skills, the Tasks extension,
+`subscriptions/listen`, `resources/directory/read`, prompts, and MCP-specific metrics do not
+exist; a request for an unbuilt method is `-32601`.
 
 **Framing.** Every request carries `params._meta` with `io.modelcontextprotocol/protocolVersion`
 and `io.modelcontextprotocol/clientCapabilities`, the `MCP-Protocol-Version` header equal to it,
@@ -2313,17 +2329,21 @@ and `io.modelcontextprotocol/clientCapabilities`, the `MCP-Protocol-Version` hea
 |-----------|------|----------------|
 | `_meta` protocol version or client capabilities missing | 400 | `-32602` |
 | A header missing or not matching the body | 400 | `-32020` HeaderMismatch |
-| Version other than `2026-07-28` | 400 | `-32022`, `data: { supported: ["2026-07-28"], requested }` |
-| `Origin` present and not this origin | 403 | `-32600` |
+| Version other than `2026-07-28` in `_meta` | 400 | `-32022`, `data: { supported: ["2026-07-28", "2025-06-18"], requested }` |
+| `Origin` present and not this origin (checked for both eras, before anything else) | 403 | `-32600`, no `id` |
+| `id` neither a string nor a number | 400 | `-32600`, no `id` |
 | Unimplemented method (`ping`, `tasks/*`, `subscriptions/listen`, `resources/directory/read`, `prompts/*`, ...) | 404 | `-32601` |
 
 Results carry `resultType: "complete"` and `_meta["io.modelcontextprotocol/serverInfo"]`;
-`server/discover`, `tools/list`, `skills/*` and `resources/*` add `ttlMs` and `cacheScope`. The
-2025-06-18 version is reachable only through `initialize`, so it is not in `supportedVersions`.
+`server/discover`, `tools/list`, `skills/*` and `resources/*` add `ttlMs` and `cacheScope`.
+`supportedVersions` and the `-32022` `supported` list name `2025-06-18` after `2026-07-28`, as the
+2026-07-28 versioning page's own example lists a legacy revision: a dual-era client reads it as
+"open with `initialize`", the only way this server serves 2025-06-18 (a `_meta` request naming it
+is `-32022`).
 
 | Method | Answer |
 |--------|--------|
-| `server/discover` | `supportedVersions: ["2026-07-28"]`, `capabilities.tools`, and while `SKILLX_RELEASES_API` is on `capabilities.resources` and `extensions["io.modelcontextprotocol/skills"]: {}` (no `directoryRead`); otherwise tools only and the methods below are `-32601` |
+| `server/discover` | `supportedVersions: ["2026-07-28", "2025-06-18"]`, `capabilities.tools`, and while `SKILLX_RELEASES_API` is on `capabilities.resources` and `extensions["io.modelcontextprotocol/skills"]: {}` (no `directoryRead`); otherwise tools only and the methods below are `-32601` |
 | `tools/list`, `tools/call` | The same tools and results as the 2025-06-18 contract |
 | `skills/list` | One entry per `public`, non-deleted `skill` package of an `active` publisher: its highest SemVer `published` `stable` release whose tree is not quarantined. Paginated (20 packages a page, stable name order, opaque `cursor`/`nextCursor`; a page may hold fewer entries; a forged cursor is `-32602`). `cacheScope: "public"`, `ttlMs: 300000` |
 | `skills/get` | `{ skill }` for the `SKILL.md` URI of any servable release, listed or not (an `unlisted` package by URI answers `cacheScope: "private"`, `ttlMs: 0`) |
@@ -2332,14 +2352,20 @@ Results carry `resultType: "complete"` and `_meta["io.modelcontextprotocol/serve
 
 **Skill entries.** URI `skill://<handle>/<slug>/<version>/<name>/<file path>`, where `<name>` is the
 SKILL.md frontmatter `name` and segments are percent-encoded (only that canonical spelling is
-accepted). `frontmatter` is the YAML block verbatim as JSON; a release whose SKILL.md has no
-frontmatter, an invalid `name`, an empty `description`, YAML errors, duplicate keys, anchors,
-aliases or custom tags is not served. `resources` is the complete file list of the signed release
+accepted). `frontmatter` is the YAML block verbatim as JSON, parsed by the strict parser the
+`skillx` CLI shares (`@skillx/skill-tree` `parseStrictFrontmatter`); a release whose SKILL.md has
+no frontmatter, a frontmatter block above 64 KiB or 1,000 lines, an invalid `name`, an empty
+`description`, YAML errors or warnings, duplicate keys, anchors, aliases, any explicit tag
+(`!!str`, `!!set`, ...), non-string keys, non-finite numbers or integers beyond 2^53 is not
+served (`not_a_skill`). `resources` is the complete file list of the signed release
 manifest with `digest: "sha256:<hex>"` and `size`; `resources/read` checks the R2 bytes against both
-before returning them (a mismatch is `-32603`, never served). `_meta["io.modelcontextprotocol.skills/release"]`
+before returning them (a mismatch is `-32603`, never served). `_meta["sh.skillx/release"]` (a SkillX
+key: the `io.modelcontextprotocol.skills/` prefix is reserved for keys the extension defines)
 names the package, version, `releaseDigest`, state, signed publisher, source provenance and
-declared scripts. Server limits: at most 512 files and 16 MiB per skill (the extension's limits)
-and 4 MiB per file; a larger release is not served.
+declared scripts. Server limits: at most 512 files and 16 MiB per skill (the extension's limits),
+4 MiB per file and 1 MiB for the SKILL.md; a larger release is not served. A listing page loads at
+most 4 skills at a time, and a release that cannot be served is left out of its page without
+failing the page.
 
 **Access.** Anonymous only: these methods never read a session, API key or bearer token, so
 OAuth or account-scoped listing does not exist yet. Each method enforces the release read rules on
@@ -2347,7 +2373,10 @@ its own through `resolveReleaseByVersion`: unknown, private, deleted, draft and 
 and files outside the manifest, are `-32602` with `data.code: "not_found"` (one body whether or not
 something exists); `release_quarantined`, `publisher_revoked` and `release_yanked` keep the release
 API's codes; a release that is not a servable skill is `not_a_skill`. Reading is transport, not
-activation: nothing is installed, approved or run.
+activation: nothing is installed, approved or run. Public answers carry `cacheScope: "public"`
+and `ttlMs: 300000`, so after a package is made private, yanked, quarantined or its publisher
+revoked, a shared cache that honours the hint may keep serving the earlier answer for up to 5
+minutes; this server refuses the next request that reaches it.
 
 **WebMCP.** Where the browser exposes `navigator.modelContext`, pages register read tools
 for in-page agents (`app/lib/webmcp/`): `search_skills`, `get_skill`,

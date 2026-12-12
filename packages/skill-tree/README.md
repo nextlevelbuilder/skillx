@@ -34,3 +34,12 @@ of non-regular entries. Regular-file content is bounded by the tree limits
   file) whose data exceeds the guard fails with `tree.limit_exceeded`, where
   Go `Reader.Next` plus `Build` would read it fully and report
   `tree.unsupported_entry`.
+
+## Strict SKILL.md frontmatter
+
+`parseStrictFrontmatter` (in `src/frontmatter.ts`) is the one frontmatter
+parser shared by the registry's MCP Skills extension and the `skillx` CLI. It
+accepts a block only when it renders as JSON unchanged, and it bounds the cost
+before parsing: a block above 64 KiB or 1,000 lines is refused unparsed, and
+duplicate keys are detected in linear time rather than by the `yaml`
+`uniqueKeys` option, which is quadratic in the number of keys.
