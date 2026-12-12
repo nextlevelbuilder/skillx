@@ -33,10 +33,17 @@ export function planPage(rows, computeColumn) {
   return { declared, changes };
 }
 
-/** One UPDATE per change. `updated_at` is left alone: a backfill is not a content change. */
+/**
+ * One UPDATE per change. `updated_at` is left alone: a backfill is not a content change.
+ *
+ * Each UPDATE is a compare-and-set on the value the plan read (`IS` also matches NULL): the SQL is
+ * reviewed and applied later, and a row re-seeded or lazily synced in between keeps its newer value.
+ * A skipped row shows up as a change again in the verifying dry run.
+ */
 export function updateStatements(changes) {
   return changes.map(
-    (change) => `UPDATE skills SET compatibility_json = ${sqlString(change.after)} WHERE id = ${sqlString(change.id)};`,
+    (change) =>
+      `UPDATE skills SET compatibility_json = ${sqlString(change.after)} WHERE id = ${sqlString(change.id)} AND compatibility_json IS ${sqlString(change.before)};`,
   );
 }
 

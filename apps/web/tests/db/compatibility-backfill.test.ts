@@ -81,4 +81,19 @@ describe("compatibility backfill", () => {
     backfill(10);
     expect((d1.raw.prepare("SELECT updated_at AS u FROM skills WHERE id = 'a-declares'").get() as { u: number }).u).toBe(1);
   });
+
+  it("is compare-and-set: a row changed after planning keeps its newer value and shows up in the next dry run", () => {
+    const page = planPage(d1.raw.prepare(pageQuery(null, 100)).all() as Row[], listingCompatibilityJson);
+    expect(updateStatements(page.changes).every((sql) => /AND compatibility_json IS (NULL|'.*');$/.test(sql))).toBe(true);
+    // A lazy sync rewrites two rows between the dry run and the hand-applied SQL.
+    const newer = '{"codex":{"status":"declared"}}';
+    d1.raw.prepare("UPDATE skills SET content = ?, compatibility_json = ? WHERE id = 'a-declares'").run(skillMd("compatible:\n  codex:\n    status: declared\n"), newer);
+    d1.raw.prepare("UPDATE skills SET compatibility_json = ? WHERE id = 'd-stale'").run(newer);
+    for (const statement of updateStatements(page.changes)) d1.raw.exec(statement);
+    expect(column("a-declares")).toBe(newer);
+    expect(column("d-stale")).toBe(newer);
+    expect(column("b-alias")).toBe(listingCompatibilityJson(skillMd(DECLARED)));
+    const verify = planPage(d1.raw.prepare(pageQuery(null, 100)).all() as Row[], listingCompatibilityJson);
+    expect(verify.changes.map((c) => c.id)).toEqual(["d-stale"]);
+  });
 });

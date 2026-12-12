@@ -867,7 +867,11 @@ Usage is in [`scripts/README.md`](../scripts/README.md#backfill-declared-compati
    `.compatibility-backfill-<time>.json` (git-ignored), the targeted undo.
 4. **Review and apply:** `wrangler d1 execute skillx-db --remote --file=compat.sql`
    (from `apps/web`).
-5. **Verify:** a second dry run reports `changes: 0`. `llms.txt` bodies pick the
+   Each UPDATE only applies while the row still holds the value the dry run read
+   (`AND compatibility_json IS <previous>`), so a row re-seeded or synced in between
+   keeps its newer value.
+5. **Verify:** a second dry run reports `changes: 0`; a row skipped by the
+   compare-and-set shows up there as a change, so run steps 3 to 5 again. `llms.txt` bodies pick the
    change up within their 5-minute KV TTL. Record the counts on the issue.
 
 Rollback: restore the Time Travel bookmark only if other data went wrong; for this

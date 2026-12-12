@@ -162,4 +162,6 @@ node scripts/backfill-compatibility.mjs --apply              # apply to local D1
   `--backup=<path>` (default `.compatibility-backfill-<time>.json`, git-ignored)
 - `--apply` refuses `--remote`: back up D1 and apply the SQL by hand, following
   [Backfill declared compatibility](../docs/deployment-guide.md#backfill-declared-compatibility)
+- Each emitted UPDATE is a compare-and-set on the previous value (`AND compatibility_json IS …`), so
+  a row changed after the dry run is left alone and reappears as a change in the next dry run
 - Idempotent: a second run reports `changes: 0`; `updated_at` is never touched
