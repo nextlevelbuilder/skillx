@@ -8,6 +8,7 @@ import { findSkillBySource, findSkillsByLeaf, resolveSkillBySlug } from "~/lib/d
 import { GITHUB_REPO_PATTERN } from "~/lib/skills/registration";
 import { getSession } from "~/lib/auth/session-helpers";
 import { scanContent, sanitizeContent } from "~/lib/security/content-scanner";
+import { listingCompatibilityJson } from "~/lib/compatibility/declared-compatibility";
 import { omitPayload, resolveSkillPayloadAccess } from "~/lib/catalog/protected-content";
 import {
   parseCompatibilityTarget,
@@ -103,7 +104,7 @@ export async function loader({ params, request, context }: LoaderFunctionArgs) {
         skill.risk_label = scanResult.label;
         // Persist to DB so future requests are fast (fire-and-forget)
         db.update(skills)
-          .set({ content: cleanContent, risk_label: scanResult.label, updated_at: new Date() })
+          .set({ content: cleanContent, risk_label: scanResult.label, compatibility_json: listingCompatibilityJson(cleanContent), updated_at: new Date() })
           .where(eq(skills.id, skill.id))
           .execute()
           .catch(() => {});

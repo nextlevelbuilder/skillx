@@ -18,6 +18,7 @@ import { ReleaseHttpError, errorResponse, releaseError } from "./release-http";
 import { BLOB_WRITE_CONCURRENCY, MAX_RELEASE_UPLOAD_BYTES, assertSubrequestBudget } from "./release-limits";
 import { RELEASE_METADATA_HEADER, parseReleaseMetadata, parseReleaseName, publishVisibility, readUploadBody, requestedProvider } from "./release-request";
 import { scanRelease } from "./release-scan";
+import { releaseCompatibilityJson } from "~/lib/compatibility/declared-compatibility";
 import { readTree, sha256Hex } from "./release-tree-read";
 import { assertPackageLive, findPackage, findRelease, insertRelease } from "./release-store";
 import type { ExistingRelease } from "./release-store";
@@ -195,6 +196,8 @@ async function ingest(request: Request, params: Params, deps: IngestDeps, prepar
     manifestKey: manifestKey(manifestHex),
     sourceProvenance: metadata.sourceProvenance,
     execSummary: exec.summary,
+    // Read from the uploaded tree; the signed manifest bytes are unchanged.
+    compatibilityJson: releaseCompatibilityJson(contents),
     kit: kitName,
     kitBinding,
     createdAt: now.getTime(),

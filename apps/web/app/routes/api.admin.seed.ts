@@ -8,6 +8,7 @@ import { skillReferences } from '~/lib/db/skill-references-schema';
 import { indexSkill } from '~/lib/vectorize/index-skill';
 import { indexReference } from '~/lib/vectorize/index-reference';
 import { sanitizeContent } from '~/lib/security/content-scanner';
+import { listingCompatibilityJson } from '~/lib/compatibility/declared-compatibility';
 
 const GITHUB_URL_PATTERN = /^https:\/\/(raw\.githubusercontent\.com|github\.com)\//;
 
@@ -119,6 +120,9 @@ export async function action({ request, context }: ActionFunctionArgs) {
           ? pickSlug(skillData.slug, identity.identity, new Set([rowBySlug.slug]))
           : skillData.slug;
 
+      // Declared in the SKILL.md frontmatter, else NULL (unknown); recomputed on every upsert.
+      const compatibilityJson = listingCompatibilityJson(skillData.content);
+
       await db
         .insert(skills)
         .values({
@@ -141,6 +145,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
           github_stars: skillData.github_stars || 0,
           install_count: skillData.install_count || 0,
           scripts: skillData.scripts || null,
+          compatibility_json: compatibilityJson,
           created_at: now,
           updated_at: now,
         })
@@ -165,6 +170,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
             github_stars: skillData.github_stars || 0,
             install_count: skillData.install_count || 0,
             scripts: skillData.scripts || null,
+            compatibility_json: compatibilityJson,
             updated_at: now,
           },
         });

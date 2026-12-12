@@ -6,3 +6,4 @@ export * from "./types";
 export * from "./validate";
 export * from "./normalize";
 export * from "./catalog";
+export * from "./declared";

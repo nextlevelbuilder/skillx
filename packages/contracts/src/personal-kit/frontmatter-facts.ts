@@ -10,6 +10,7 @@ import { isMap, isScalar, isSeq, parseDocument } from "yaml";
 import type { Pair } from "yaml";
 import { MODE_EXECUTABLE, skillFileExposure } from "@skillx/skill-tree/rules";
 import type { Exposure } from "@skillx/skill-tree/rules";
+import { frontmatterBlock } from "../frontmatter";
 import { textOf } from "./bytes";
 import type { KitTree } from "./kit-tree";
 
@@ -31,13 +32,6 @@ export interface TreeFacts {
 }
 
 const SKILL_FILE = "SKILL.md";
-
-function frontmatterOf(text: string): string | null {
-  const lines = text.replace(/^﻿/, "").replace(/\r\n/g, "\n").split("\n");
-  if (lines[0]?.trimEnd() !== "---") return null;
-  for (let i = 1; i < lines.length; i++) if (lines[i]!.trimEnd() === "---") return lines.slice(1, i).join("\n");
-  return null;
-}
 
 const sortedUnique = (values: string[]) => [...new Set(values)].sort();
 
@@ -90,7 +84,7 @@ export async function treeFacts(tree: KitTree): Promise<TreeFacts> {
   const text = skill === undefined ? null : textOf(await tree.read(SKILL_FILE));
   return {
     exposure: text === null ? "AUTO" : skillFileExposure(text).exposure,
-    ...readFrontmatter(text === null ? null : frontmatterOf(text)),
+    ...readFrontmatter(text === null ? null : frontmatterBlock(text)),
     executables: tree.files.filter((f) => f.mode === MODE_EXECUTABLE).map((f) => f.path),
     scripts: sortedUnique([...(tree.declaredScripts ?? [])]),
     links: text === null ? [] : relativeLinks(text),
