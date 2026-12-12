@@ -17,7 +17,7 @@
 
 import type { CompatibilitySummary } from "@skillx/contracts";
 import { LLMS_FULL_MAX, LLMS_INDEX_MAX } from "./llms-limit";
-import { DANGER_BODY_NOTICE, inlineText, isDangerListing } from "./listing-text";
+import { DANGER_BODY_NOTICE, cellText, inlineText, isDangerListing } from "./listing-text";
 
 export interface LlmsEntry {
   slug: string;
@@ -72,7 +72,7 @@ export function renderLlmsTxt(siteUrl: string, entries: LlmsEntry[], truncated: 
     const compat = entry.compatibility ?? [];
     const compatNote =
       compat.length > 0
-        ? ` (${compat.map((s) => `${s.runtime}: ${summaryLabel(s)}`).join(", ")})`
+        ? ` (${compat.map((s) => `${cellText(s.runtime)}: ${summaryLabel(s)}`).join(", ")})`
         : "";
     lines.push(`- [${inlineText(entry.name)}](${href}): ${inlineText(entry.description)}${compatNote}`);
   }
@@ -126,7 +126,7 @@ export function renderLlmsFullTxt(
     const compat = entry.compatibility ?? [];
     if (compat.length > 0) {
       lines.push(
-        `- **Compatibility:** ${compat.map((s) => `${s.runtime} (${summaryLabel(s)})`).join(", ")}`,
+        `- **Compatibility:** ${compat.map((s) => `${cellText(s.runtime)} (${summaryLabel(s)})`).join(", ")}`,
       );
     }
     lines.push("");

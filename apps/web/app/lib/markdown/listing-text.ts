@@ -29,3 +29,20 @@ export function inlineText(value: string | null | undefined): string {
     .replace(/`/g, "\\`");
   return flat.replace(/^([#>])/, "\\$1");
 }
+
+/**
+ * One line of text for a value written mid-line, such as a declared runtime id
+ * or version range inside a list item or a table row. Newlines collapse and
+ * backticks are escaped as in `inlineText`, and the characters that would let
+ * the value open a link, an HTML tag or a new table cell (`|`, `[`, `]`, `(`,
+ * `)`, `<`) are escaped too. A leading `>` or `#` stays as is: mid-line it
+ * starts nothing, and a range like `>=1.0.0` reads as written. The write path
+ * already bounds these values; this keeps an older stored value from shaping
+ * the document.
+ */
+export function cellText(value: string | null | undefined): string {
+  return String(value ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[`|[\]()<]/g, "\\$&");
+}
