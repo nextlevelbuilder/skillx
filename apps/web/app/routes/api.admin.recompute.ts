@@ -4,10 +4,15 @@
  *
  * GET  /api/admin/recompute              — check progress
  * POST /api/admin/recompute              — run one batch (default 100)
- * POST /api/admin/recompute  batch=200   — custom batch size
+ * POST /api/admin/recompute  batch=200   — custom batch size, clamped to 1..500
+ *                                          (RECOMPUTE_BATCH_LIMIT in lib/admin/batch-limit.ts)
  * POST /api/admin/recompute  offset=500  — start from specific offset
  * POST /api/admin/recompute  resume=true — resume from last checkpoint
- * POST /api/admin/recompute  all=true    — run all batches until done
+ * POST /api/admin/recompute  all=true    — run all batches until done, at most
+ *                                          MAX_BATCHES_PER_REQUEST (50) per request
+ *
+ * Every POST holds the D1 recompute lease while it runs; an overlapping POST gets
+ * 409 `recompute_in_progress` instead of sharing the KV checkpoint.
  */
 
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
@@ -17,6 +22,7 @@ import {
   getRecomputeProgress,
 } from "~/lib/leaderboard/recompute-all-skills";
 import { parseBatchSize } from "~/lib/admin/batch-limit";
+import { claimLease, currentLease, releaseLease, renewLease } from "~/lib/leaderboard/recompute-lease";
 
 /** Max batches per `all=true` request to avoid Worker CPU timeout */
 const MAX_BATCHES_PER_REQUEST = 50;
@@ -62,8 +68,22 @@ export async function action({ request, context }: ActionFunctionArgs) {
   const resume = url.searchParams.get("resume") === "true";
   const runAll = url.searchParams.get("all") === "true";
 
-  const db = getDb(env.DB as D1Database);
+  const d1 = env.DB as D1Database;
+  const db = getDb(d1);
   const kv = env.KV as KVNamespace;
+
+  const runId = crypto.randomUUID();
+  if (!(await claimLease(d1, runId))) {
+    const holder = await currentLease(d1);
+    return Response.json(
+      {
+        error: "recompute_in_progress",
+        message: "Another recompute run holds the lease. Wait for it, or check GET /api/admin/recompute.",
+        lastHeartbeatAt: holder ? new Date(holder.heartbeatAt).toISOString() : null,
+      },
+      { status: 409 },
+    );
+  }
 
   try {
     if (runAll) {
@@ -80,13 +100,26 @@ export async function action({ request, context }: ActionFunctionArgs) {
       batchCount++;
 
       // Loop with max-iterations guard to avoid Worker timeout
+      let superseded = false;
       while (result.nextOffset !== null && batchCount < MAX_BATCHES_PER_REQUEST) {
+        // Fence: a run that lost its lease must not write the checkpoint again.
+        if (!(await renewLease(d1, runId))) {
+          superseded = true;
+          break;
+        }
         result = await recomputeBatch(db, kv, {
           batchSize,
           offset: result.nextOffset,
         });
         totalProcessed += result.processed;
         batchCount++;
+      }
+
+      if (superseded) {
+        return Response.json(
+          { error: "recompute_superseded", message: "Another run took over the lease; this run stopped.", totalProcessed, batches: batchCount },
+          { status: 409 },
+        );
       }
 
       const hitLimit = batchCount >= MAX_BATCHES_PER_REQUEST && result.nextOffset !== null;
@@ -129,5 +162,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
       },
       { status: 500 },
     );
+  } finally {
+    await releaseLease(d1, runId);
   }
 }
