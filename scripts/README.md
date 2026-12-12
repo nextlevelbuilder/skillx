@@ -130,9 +130,11 @@ capped at 50 batches to stay under the Worker CPU limit.
 
 ```bash
 ADMIN_SECRET=xxx ./scripts/run-recompute.sh          # batch_size defaults to 10
-ADMIN_SECRET=xxx ./scripts/run-recompute.sh 25       # larger batches
+ADMIN_SECRET=xxx ./scripts/run-recompute.sh 25       # larger batches (1..500)
 ```
 
 - Calls `POST /api/admin/recompute` with the `X-Admin-Secret` header (never a query param)
 - Resumable: checkpoint lives in KV, so re-run the same command after an interruption
+- One run at a time: each POST holds a D1 lease (`admin_job_leases`, migration `0025`); an overlapping run gets `409 recompute_in_progress` and the script stops. A lease whose heartbeat is older than 2 minutes is taken over.
+- Batch size is bounded by `RECOMPUTE_BATCH_LIMIT` in `apps/web/app/lib/admin/batch-limit.ts`; the script refuses values outside it
 - `API_URL` (default `https://skillx.sh/api/admin/recompute`) and `DELAY` (seconds between batches, default 1) are overridable via env

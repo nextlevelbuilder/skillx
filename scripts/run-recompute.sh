@@ -10,6 +10,13 @@ BATCH_SIZE="${1:-10}"
 SECRET="${ADMIN_SECRET:?ADMIN_SECRET env var required}"
 DELAY="${DELAY:-1}" # seconds between batches
 
+# The endpoint clamps batch to 1..500 (apps/web/app/lib/admin/batch-limit.ts); refuse
+# anything else here instead of letting the server silently substitute its default.
+if ! [[ "$BATCH_SIZE" =~ ^[0-9]+$ ]] || [ "$BATCH_SIZE" -lt 1 ] || [ "$BATCH_SIZE" -gt 500 ]; then
+  echo "batch_size must be an integer from 1 to 500 (got: $BATCH_SIZE)" >&2
+  exit 2
+fi
+
 echo "Starting recompute (batch=$BATCH_SIZE, resume=true)"
 echo "API: $API_URL"
 echo ""
@@ -37,8 +44,12 @@ while true; do
 
   if [ -n "$ERROR" ] && [ "$ERROR" != "" ]; then
     echo "ERROR at batch $BATCH_NUM: $ERROR"
-    echo "Details: $(echo "$RESPONSE" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('details',''))" 2>/dev/null)"
-    echo "State saved in KV. Re-run this script to resume."
+    echo "Details: $(echo "$RESPONSE" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('message') or d.get('details',''))" 2>/dev/null)"
+    if [ "$ERROR" = "recompute_in_progress" ]; then
+      echo "Another recompute run holds the lease. Wait for it to finish (or its heartbeat to go stale after 2 minutes), then re-run."
+    else
+      echo "State saved in KV. Re-run this script to resume."
+    fi
     exit 1
   fi
 

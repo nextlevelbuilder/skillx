@@ -781,6 +781,22 @@ wrangler deploy --name skillx-web
 curl https://skillx.sh/api/search?query=test
 ```
 
+### Recompute Leaderboard Scores
+
+Run after changing the scoring formula or bulk-importing skills. The driver is
+`scripts/run-recompute.sh`; its usage and options are in
+[`scripts/README.md`](../scripts/README.md#leaderboard-recompute-operations), and the
+endpoint contract is the header of `apps/web/app/routes/api.admin.recompute.ts`.
+
+1. Apply migrations first (`pnpm --filter web db:migrate:remote`): the endpoint needs
+   `admin_job_leases` (migration `0025_admin_job_leases`) and answers 500 without it.
+2. `ADMIN_SECRET=… ./scripts/run-recompute.sh [batch_size]` — batch size is bounded by
+   `RECOMPUTE_BATCH_LIMIT` (`apps/web/app/lib/admin/batch-limit.ts`).
+3. If interrupted, re-run the same command; it resumes from the KV checkpoint.
+4. `409 recompute_in_progress` means another run holds the lease. Do not start a second
+   copy; wait for it, or for its heartbeat to go stale (2 minutes), then re-run.
+5. Check progress any time with `GET /api/admin/recompute` (same `X-Admin-Secret` header).
+
 ### Add Environment Variable
 
 ```bash
