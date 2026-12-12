@@ -21,7 +21,22 @@ export interface McpToolDefinition {
     required?: string[];
     additionalProperties: boolean;
   };
+  annotations: ToolAnnotations;
 }
+
+/** MCP tool annotations; plugin directories (ChatGPT) require all three hints to be explicit. */
+export interface ToolAnnotations {
+  readOnlyHint: boolean;
+  destructiveHint: boolean;
+  openWorldHint: boolean;
+}
+
+/**
+ * Every tool here only reads SkillX's own catalog and registry: nothing is written, queued,
+ * installed or run (`prepare_install` returns a plan). `openWorldHint` is false because the
+ * tools are confined to that bounded catalog and never reach arbitrary destinations.
+ */
+const READ_ONLY_CATALOG: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 
 const STRING = { type: "string" } as const;
 const LIMIT = { type: "number", minimum: 1, maximum: 100 } as const;
@@ -43,6 +58,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
       required: ["query"],
       additionalProperties: false,
     },
+    annotations: READ_ONLY_CATALOG,
   },
   {
     name: "get_package",
@@ -59,6 +75,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
       required: ["slug"],
       additionalProperties: false,
     },
+    annotations: READ_ONLY_CATALOG,
   },
   {
     name: "get_release",
@@ -77,6 +94,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
       required: ["package"],
       additionalProperties: false,
     },
+    annotations: READ_ONLY_CATALOG,
   },
   {
     name: "check_compatibility",
@@ -92,6 +110,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
       required: ["slug", "target"],
       additionalProperties: false,
     },
+    annotations: READ_ONLY_CATALOG,
   },
   {
     name: "get_kit",
@@ -110,6 +129,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
       required: ["kit"],
       additionalProperties: false,
     },
+    annotations: READ_ONLY_CATALOG,
   },
   {
     name: "prepare_install",
@@ -128,6 +148,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
       required: ["package", "version"],
       additionalProperties: false,
     },
+    annotations: READ_ONLY_CATALOG,
   },
 ];
 

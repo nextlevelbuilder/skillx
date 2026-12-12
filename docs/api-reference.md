@@ -2274,6 +2274,10 @@ Notifications get `202` with no body. Every tool except
 `get_kit` runs as the anonymous viewer: the request's session or API key is never read.
 `get_kit` alone reads an unscoped API key or a session to recognise the owner; a scoped,
 unknown or revoked key is a tool error with `details.code = "invalid_api_key"`.
+Every tool in `tools/list` carries explicit `annotations` `{ readOnlyHint: true,
+destructiveHint: false, openWorldHint: false }`: each one only reads the SkillX catalog and
+registry (`prepare_install` returns a plan), and plugin directories such as ChatGPT's reject a
+tool without all three hints.
 
 | Tool | Arguments | Answer |
 |------|-----------|--------|
