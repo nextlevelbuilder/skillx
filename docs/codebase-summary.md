@@ -36,11 +36,11 @@ skillx/
 ├── .claude-plugin/
 │   └── marketplace.json               # Claude Code plugin marketplace catalog
 ├── plugins/skillx/                    # Standalone SkillX plugin (v2.0.0), see docs/claude-plugin.md
-├── plugins/skillx-chatgpt/            # OpenAI plugin directory package, see docs/chatgpt-plugin.md
 │   ├── .claude-plugin/plugin.json     # Plugin manifest (+ icon.png)
 │   ├── .mcp.json                      # Read-only https://skillx.sh/api/mcp
 │   ├── skills/skillx/SKILL.md         # Search → evaluate → consent → use
 │   └── evals/                         # claude plugin eval cases (relevant vs unrelated)
+├── plugins/skillx-chatgpt/            # OpenAI plugin directory package, see docs/chatgpt-plugin.md
 ├── .claude/skills/
 │   ├── skill-creator/                 # Skill creation tool (v3.0.0, Apache-2.0)
 │   │   └── .claude-plugin/

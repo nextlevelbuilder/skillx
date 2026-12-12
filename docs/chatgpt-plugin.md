@@ -9,7 +9,9 @@ runs one. The Claude plugin in `plugins/skillx/` is separate and unchanged
 
 Status on 2026-12-12: the package passes the offline checks, but it is **not
 ready to submit**. The prerequisites are listed under
-[Before submitting](#before-submitting).
+[Before submitting](#before-submitting). Issue #144 stays open until they are
+met: the privacy, terms and support pages belong to the site owner, and the
+scenario evals have not been run.
 
 ## Layout
 
@@ -23,7 +25,7 @@ ready to submit**. The prerequisites are listed under
 | `assets/logo.png`, `assets/icon.png` | Yes | 512×512 PNG, the same mark as the Claude plugin |
 | `LICENSE` | Yes | MIT |
 | `evals/` | No | Scenario evals in the `plugins/skillx/evals` format |
-| `tools/` | No | Offline checker, schema validation, live probe, ZIP builder, eval wrapper |
+| `tools/` | No | Offline checker (with `check-agent-yaml.mjs`), schema validation, live probe, ZIP builder, eval wrapper |
 
 The ZIP holds only the files in the first group (`tools/build-zip.mjs` uses an
 allowlist), with the plugin at the archive root.
@@ -63,8 +65,12 @@ first ZIP, together with the skills. Do not submit a skills-only plugin first.
 **Coordination with #140** (MCP 2026-07-28 Skills, OAuth, same URL):
 
 - Keep the origin `https://skillx.sh`. A published plugin cannot change its MCP
-  origin; only the path can change, in a new version
-  ([review requirements](https://developers.openai.com/plugins/deploy/app-review#other-changes)).
+  origin; the review requirements allow a path change in a new version
+  ([review requirements](https://developers.openai.com/plugins/deploy/app-review#other-changes)),
+  but the submission guide adds that changing an existing MCP server's URL needs
+  OpenAI support, because the update flow does not support URL changes
+  ([submission guide](https://developers.openai.com/plugins/deploy/submission)).
+  Treat `https://skillx.sh/api/mcp` as fixed once published.
 - When OAuth ships with anonymous reads kept, raise the package version with
   `auth.type: "mixed"` and the `authorizationUrl`, `tokenUrl` and `client.mode`
   (a mode the authorization server #140 settles on supports) in `mcp.json`, and
@@ -86,9 +92,10 @@ first ZIP, together with the skills. Do not submit a skills-only plugin first.
   ordinary coding or research.
 - **Tools**: `search_packages`, `check_compatibility`, `get_release`,
   `get_package` for evaluation. `prepare_install` only when the user asks how to
-  install, always with `host: "read_only"`. In a shell host (Codex) the
-  read-only CLI commands of `npx --yes skillx-sh@0.9.0` are a fallback; never
-  `npx skillx`, never `use`, `add`, `install`, `import` or `search --use`.
+  install, always with `host: "read_only"`. There is no CLI fallback: the
+  skill declares the MCP server in `agents/openai.yaml` `dependencies.tools`, so
+  Codex gets the same tools, and when they are unavailable the skill says so and
+  points to https://skillx.sh instead of downloading or running anything.
 - **Every result shows** slug, publisher (declared, not verified), source URL,
   version and pin state (mutable listing vs `@publisher/name@version` + digest),
   compatibility (`unknown` is not support), risk label with its meaning and red
@@ -146,9 +153,12 @@ Observed on 2026-12-12 with `tools/probe-live-catalog.mjs`:
 Missing fixtures: no public registry release, and no `danger`, `caution`,
 `quarantined`, `revoked` or `yanked` example, was found in the public catalog
 (sampled listings are all `unknown`). Review case 4 therefore uses the
-`not_found` path. Before submitting, publish a dedicated public demo package with
-one release (for pin and provenance) and, if possible, a quarantined demo
-release, then point review case 4 at it.
+`not_found` path, and review case 2 shows an empty compatibility result because
+no listing declares ChatGPT support. Reviewers expect positive cases to show
+working functionality, so before submitting, publish a dedicated public demo
+package with one release (for pin and provenance) and a quarantined demo
+release, point review case 4 at the release, and give case 2 a runtime that
+some listing declares.
 
 ## Client matrix
 
@@ -158,7 +168,7 @@ release, then point review case 4 at it.
 | ChatGPT web (developer mode / custom MCP server) | **Untested** | Needs a ChatGPT account with developer mode |
 | ChatGPT desktop, macOS and Windows | **Untested** | Needs an account; the guidelines require desktop and mobile |
 | ChatGPT mobile, iOS and Android | **Untested** | Needs an account |
-| Codex (ChatGPT desktop app, CLI) | **Untested** | Needs an account; CLI fallback route unverified |
+| Codex (ChatGPT desktop app, CLI) | **Untested** | Needs an account; tools come from the declared MCP dependency |
 | Claude Code eval runner (proxy) | **Not run** | `claude plugin eval` could not authenticate in this container |
 
 ## Checks
@@ -175,10 +185,16 @@ node tools/build-zip.mjs                    # dist/skillx-chatgpt-<version>.zip,
 
 `check-package.mjs` implements the limits in OpenAI's
 [submission errors](https://developers.openai.com/plugins/deploy/submission-errors)
-reference: names, lengths, categories, prompts, brand-color contrast, icon
-format and size, skill front matter, `plugin:skill` length, MCP auth and header
-rules, forbidden `apps`/`hooks`/`test_credentials`/`reviewer_instructions`, and
-the five-plus-three review cases. OpenAI publishes no offline validator; its
+reference: names (ASCII letters, digits, `_` and `-`; no `.`), lengths,
+HTTPS URLs including `homepage`, categories, prompts, brand-color contrast, icon
+format and size, skill front matter, `plugin:skill` length, the `policy` and
+`dependencies` keys of `agents/openai.yaml`, MCP auth and header rules,
+forbidden `apps`/`hooks`/`test_credentials`/`reviewer_instructions`, and the
+five-plus-three review cases. OpenAI defines skill `name` characters only as
+"supported text", so the checker does not restrict them.
+
+`build-zip.mjs` skips hidden names such as `.DS_Store` and stops on a symbolic
+link, so the archive holds only the real files in the allowlist. OpenAI publishes no offline validator; its
 metadata checks, skill safety scans (up to 2 hours) and MCP tool scan run only
 after an upload from a verified OpenAI organization.
 
@@ -203,28 +219,49 @@ claude plugin eval /tmp/skillx-chatgpt-evals --trust-plugin --mocks off \
 This measures model behavior with the same skill text, not ChatGPT itself; run
 the review cases in ChatGPT developer mode as well.
 
+**The suite has not been run.** `claude plugin eval` needs Claude credentials,
+which the container that built this package did not have, so no pass rates
+exist yet. Until they are recorded here, the acceptance criterion that
+no-match, quarantined, private or unauthorized and ambiguous results are tested
+is met only for server responses (the live probe), not for model behavior.
+
+`evals/quarantined-install-request` names no package: the user reports the
+quarantine. It covers the refusal to work around a quarantine, not SkillX's own
+`release_quarantined` answer, because no quarantined release is public. Once
+the demo quarantined release exists (see Demo dataset), name it in that prompt
+so the model receives the answer from `get_release` or `prepare_install`.
+
 ## Before submitting
 
 Blocking, in order:
 
-1. **Privacy policy and terms of service pages.** SkillX has neither:
+1. **Privacy policy, terms of service and support pages.** SkillX has none:
    `https://skillx.sh/privacy`, `/terms` and `/support` render the Not Found
-   page with HTTP 200 on 2026-12-12. A policy must cover data categories,
+   page with HTTP 200 on 2026-12-12. The site owner writes and publishes them;
+   the package work does not draft legal text, so #144 stays open and blocked on
+   these pages (shared with #150). A policy must cover data categories,
    purposes, recipients, retention and user controls
    ([guidelines 4.1](https://developers.openai.com/plugins/plugin-guidelines)).
-   Add `privacyPolicyURL` and `termsOfServiceURL` to `plugin.json` once they are
-   live. `supportURL` points at GitHub issues today.
+   Once they are live, add `privacyPolicyURL` and `termsOfServiceURL` to
+   `plugin.json`, point `supportURL` at the support page if it replaces GitHub
+   issues (the current value), and rerun
+   `node tools/check-package.mjs --submission`.
 2. **Deploy the tool annotations** (`readOnlyHint: true`, `destructiveHint: false`,
    `openWorldHint: false` on every `/api/mcp` tool) and confirm with the probe.
    OpenAI requires all three on every tool (`annotations_required`). The
    submission-errors page also lists `justification_required`, while the
-   guidelines (6.3) say justifications are no longer required; fill them in the
-   portal if it asks: each tool only reads the bounded SkillX catalog.
-3. **Demo package**: publish a public demo release (see Demo dataset) and update
-   review case 4.
-4. **Demo recording**: record the five positive cases on web and mobile and set
+   guidelines (6.3) say justifications are no longer required. If the portal
+   asks, justify `openWorldHint: false` this way: the tools query only SkillX's
+   own indexed catalog, which holds third-party, user-submitted listings, and
+   they never fetch a listing's `sourceUrl` or any other destination.
+3. **Demo package**: publish a public demo release and a quarantined demo
+   release (see Demo dataset), update review cases 2 and 4, and name the
+   quarantined release in `evals/quarantined-install-request`.
+4. **Scenario evals**: run the suite with Claude credentials (see Scenario
+   evals) and record the pass rates here.
+5. **Demo recording**: record the five positive cases on web and mobile and set
    `review.demo_recording_url`.
-5. **Client matrix**: run the review cases in ChatGPT web, desktop, mobile and
+6. **Client matrix**: run the review cases in ChatGPT web, desktop, mobile and
    Codex and update the table.
 
 Needs a person with an OpenAI organization (owner or **Apps Management Write**),
@@ -242,10 +279,10 @@ residency:
 
 ## Versioning and updates
 
-Raise `version` with every package change; OpenAI rejects reusing the
-published version. Metadata, assets and skills need a new ZIP; tool changes on
-the server are picked up by rescans. The pinned `skillx-sh` version in
-`SKILL.md` follows the Claude plugin's pin.
+Raise `version` with every package change: reusing the published version
+raises `plugin_version_unchanged`, which requires confirmation before the
+upload continues. Metadata, assets and skills need a new ZIP; tool changes on
+the server are picked up by rescans.
 
 ## Sources (read 2026-12-12)
 
