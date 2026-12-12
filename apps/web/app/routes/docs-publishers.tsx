@@ -125,14 +125,15 @@ export default function DocsPublishers() {
           <p className="mt-4 mb-4 text-sm text-sx-fg-muted">
             Put it in your SKILL.md frontmatter under <code>compatible</code> (or its alias{" "}
             <code>compatibility</code>). A release also reads <code>compatible</code> from{" "}
-            <code>skillx.json</code>, which wins over SKILL.md when it has the key. Quote version
-            ranges.
+            <code>skillx.json</code>, which wins over SKILL.md when it has the key, even an empty{" "}
+            <code>compatible: {"{}"}</code> (that declares nothing and hides SKILL.md). Quote ranges.
           </p>
           <pre className={CODE_BLOCK}>
             <code>{FRONTMATTER}</code>
           </pre>
           <p className="mt-4 text-sm text-sx-fg-muted">
-            An invalid declaration, even one bad runtime among good ones, is stored as nothing and
+            Runtime ids are lowercase slugs (<code>claude-code</code>), at most 32 runtimes; ranges are
+            one line of up to 128 characters. An invalid declaration, even one bad runtime, is stored as nothing and
             shows as <span className="text-sx-fg">unknown</span>; it never fails the publish. SkillX
             never guesses compatibility from your skill&apos;s text.
           </p>

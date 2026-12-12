@@ -845,7 +845,20 @@ both `compatible` and `compatibility` in one frontmatter, an empty map, or an
 unreadable `skillx.json`) is stored as NULL and reads as `unknown`, never as a
 partial map; it does not fail the publish or the import. In a release, the
 first source that has the key decides: an invalid `skillx.json` `compatible`
-is NULL even if SKILL.md declares something. Writes are idempotent: the same
+is NULL even if SKILL.md declares something, and so is an empty
+`"compatible": {}` in `skillx.json`, which the package manifest accepts but
+which declares nothing and suppresses the SKILL.md fallback; leave the key out
+to have SKILL.md read.
+
+The stored value is also bounded (`packages/contracts/src/compatibility/declared-limits.ts`),
+and a declaration outside a bound is NULL the same way: runtime ids follow the
+runtime-id grammar the `compatible`/`target` filters use (a lowercase slug such
+as `claude-code`), at most 32 runtimes, `versions` one line of semver range
+characters of at most 128, at most 32 `scopes`/`requires` entries of at most
+128 printable ASCII characters without spaces, no `__proto__`/`constructor`/`prototype` key, and at
+most 16 KiB of JSON. A SKILL.md frontmatter block over 64 KiB, or a duplicated
+`compatible`/`compatibility` key, is NULL without being read further; YAML
+aliases are refused inside the declaration and ignored elsewhere. Writes are idempotent: the same
 content always yields the same stored JSON. The `llms.txt` bodies are
 KV-cached for 5 minutes per origin and size, so a changed declaration shows
 there within that TTL. Rows that existed before these writers are filled by
