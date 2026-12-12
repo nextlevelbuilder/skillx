@@ -88,19 +88,39 @@ describe("lease verification hardening", () => {
     expect(await codeOf(res)).toBe("agentkit_unavailable");
   });
 
-  it("rate limits the client IP before verifying a lease", async () => {
-    const token = await t.lease();
-    const fetcher = vi.fn(async () => new Response("{}"));
-    resetJwksCache();
-    vi.stubGlobal("fetch", fetcher);
-    const limiter = new FakeRateLimiter(0);
-    const read = await manifest(token, { ...LEASE_ENV, RELEASE_READ_LIMITER: limiter });
+  it("never limits valid leases by IP, so one gateway IP serves many lease holders", async () => {
+    const limiter = new FakeRateLimiter(1);
+    const env = { ...LEASE_ENV, RELEASE_READ_LIMITER: limiter };
+    const headers = { "CF-Connecting-IP": "203.0.113.7" };
+    for (const sub of ["user-1", "user-2", "user-3"]) {
+      const request = new Request("https://skillx.test/api/v1/packages/@agentkit/advise/releases/0.2.0", { headers: { ...headers, Authorization: `AgentKit-Lease ${await t.lease({ sub })}` } });
+      const res = await manifestLoader({ request, params: { scope: "@agentkit", slug: "advise", version: "0.2.0" }, context: ctx(env) } as never);
+      expect(res.status).toBe(200);
+    }
+    expect([...limiter.counts.keys()].some((key) => key.includes("ip:"))).toBe(false);
+  });
+
+  it("charges refused leases to the client IP, then answers 429 on read and bindings", async () => {
+    const limiter = new FakeRateLimiter(1);
+    const env = { ...LEASE_ENV, RELEASE_READ_LIMITER: limiter };
+    const bad = await t.lease({ aud: "https://skillx.sh/api" });
+    expect((await manifest(bad, env)).status).toBe(403);
+    const read = await manifest(bad, env);
     expect(read.status).toBe(429);
     expect(read.headers.get("Retry-After")).toBe("60");
-    const request = new Request(`https://skillx.test/api/v1/agentkit/kit-releases/engineer/${KD1}/bindings`, { headers: leaseHeaders(token) });
-    const bindings = await serveKitBindings(request, envOf({ ...LEASE_ENV, RELEASE_READ_LIMITER: limiter }) as never, { kit: "engineer", digest: KD1 }, fetcher);
+    const request = new Request(`https://skillx.test/api/v1/agentkit/kit-releases/engineer/${KD1}/bindings`, { headers: leaseHeaders(bad) });
+    const bindings = await serveKitBindings(request, envOf(env) as never, { kit: "engineer", digest: KD1 });
     expect(bindings.status).toBe(429);
-    expect(fetcher).not.toHaveBeenCalled();
+    expect(limiter.counts.get("lease-fail:ip:unknown")).toBe(3);
+  });
+
+  it("never mints a download URL that is already dead within the clock skew", async () => {
+    const iat = now() - LEASE_MAX_AGE_SECONDS - 10;
+    const token = await t.lease({ iat, nbf: iat, exp: now() + 3600 });
+    const request = new Request(`https://skillx.test/api/v1/releases/${boundDigest}/artifact/url`, { method: "POST", headers: leaseHeaders(token) });
+    const minted = await mintAction({ request, params: { digest: boundDigest }, context: ctx(TOKEN_ENV) } as never);
+    expect(minted.status).toBe(403);
+    expect(await codeOf(minted)).toBe("entitlement_required");
   });
 });
 

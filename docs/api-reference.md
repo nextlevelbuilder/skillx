@@ -102,12 +102,15 @@ A valid lease reads an `@agentkit/*` kit release exactly when the release's
 digest}` pairs, on: release manifests by version or digest, release status,
 files, artifacts, and signed download URLs (a URL minted under a lease
 carries the lease's packages instead of a viewer, expires no later than
-`min(exp, iat + 15 min)`, and stops working when leases are switched off). Everything else a lease reads as anonymous: public and unlisted
+`min(exp, iat + 15 min)`, is refused with `403` when that time has already
+passed, and stops working when leases are switched off). Everything else a lease reads as anonymous: public and unlisted
 releases as always, nothing private. Listings (`GET .../releases`) and the
 library are not lease-readable; find releases through the bindings endpoint.
 The lease never acts as a SkillX account and needs no link. Every answer read
 with a lease is `Cache-Control: private, no-store`; requests are rate-limited
-per client IP before the lease is verified, then per lease subject.
+per lease subject. A refused lease is charged to the client IP, and an IP over
+that budget gets `429` instead of `403`; valid leases are never limited by IP,
+so one gateway egress IP can serve many lease holders.
 
 `GET /api/v1/agentkit/kit-releases/:kit/:digest/bindings` (lease required,
 naming exactly that `kit` + `digest`) answers `{kit, kitReleaseDigest,
@@ -121,7 +124,7 @@ with `verifyKitBinding` against the manifest you then read by
 |--------|------|---------|
 | `403` | `entitlement_required` | The lease is invalid (signature, type, algorithm, `crit`, issuer, audience, expiry, age over 15 minutes, lifetime or package list; the message says which), or it names the kit of the requested `@agentkit/*` release but not a kit release digest that release is bound to (also a release without a binding). Request a lease for the kit and digest its binding lists |
 | `404` | `not_found` | A private release whose kit the lease does not name, or that is not an `@agentkit/*` kit package (existence is never revealed); the bindings endpoint while leases are off |
-| `429` | `rate_limited` | Over the read limit (per client IP before verification, then per lease subject); retry after `Retry-After` |
+| `429` | `rate_limited` | Over the read limit (per lease subject, or per client IP for refused leases); retry after `Retry-After` |
 | `401` | `invalid_api_key` | Leases are off (`SKILLX_AGENTKIT_LEASES` not `1`/`true`, or no `SKILLX_LEASE_AUDIENCES`): the scheme is an unknown credential, as before |
 | `503` | `agentkit_unavailable` | The JWKS cannot be read |
 
