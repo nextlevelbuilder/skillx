@@ -8,7 +8,9 @@
  * as soon as a refresh no longer matches its `runId` (another run took over a
  * lease it let go stale). A client running many requests (run-recompute.sh)
  * passes one `X-Recompute-Run` id for all of them, so the lease covers the whole
- * script run rather than one request. The threshold only has to exceed one batch, because
+ * script run rather than one request. The id is not a secret (GET shows it): any
+ * admin caller presenting it joins that run, which is how an interrupted script
+ * resumes. The admin secret is the access control. The threshold only has to exceed one batch, because
  * every batch refreshes the heartbeat.
  */
 
@@ -70,7 +72,13 @@ export async function claimForRequest(
   db: D1Database,
   runHeader: string | null,
 ): Promise<{ runId: string; keepBetweenRequests: boolean } | Response> {
-  const keepBetweenRequests = runHeader !== null && RUN_ID.test(runHeader);
+  if (runHeader !== null && !RUN_ID.test(runHeader)) {
+    return Response.json(
+      { error: "invalid_run_id", message: "X-Recompute-Run must be 8-64 letters, digits or dashes (a UUID works)." },
+      { status: 400 },
+    );
+  }
+  const keepBetweenRequests = runHeader !== null;
   const runId = keepBetweenRequests ? (runHeader as string) : crypto.randomUUID();
   let claimed: boolean;
   try {
@@ -86,7 +94,7 @@ export async function claimForRequest(
     );
   }
   if (claimed) return { runId, keepBetweenRequests };
-  const holder = await currentLease(db);
+  const holder = await currentLease(db).catch(() => null);
   return Response.json(
     {
       error: "recompute_in_progress",

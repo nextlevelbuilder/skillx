@@ -101,4 +101,9 @@ describe("POST /api/admin/recompute lease", () => {
     } as never)) as Response;
     expect(((await res.json()) as { lease: { runId: string } }).lease.runId).toBe("holder-run");
   });
+
+  it("refuses a malformed run id with 400", async () => {
+    expect((await call("batch=5", "bad id!")).status).toBe(400);
+    expect(batch).not.toHaveBeenCalled();
+  });
 });

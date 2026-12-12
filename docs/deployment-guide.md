@@ -798,7 +798,9 @@ endpoint contract is the header of `apps/web/app/routes/api.admin.recompute.ts`.
    `admin_job_leases` (migration `0025_admin_job_leases`) and answers 500 without it.
 2. `ADMIN_SECRET=… ./scripts/run-recompute.sh [batch_size]` — batch size is bounded by
    `RECOMPUTE_BATCH_LIMIT` (`apps/web/app/lib/admin/batch-limit.ts`).
-3. If interrupted, re-run the same command; it resumes from the KV checkpoint.
+3. If interrupted, re-run it with `RECOMPUTE_RUN_ID=<the run id it printed>` (the
+   script prints the exact command); it resumes from the KV checkpoint under the same
+   lease. Without the id, a re-run waits up to 2 minutes for the old lease to go stale.
 4. `409 recompute_in_progress` means another run holds the lease. Do not start a second
    copy; wait for it, or for its heartbeat to go stale (2 minutes), then re-run.
    `503 recompute_lease_unavailable` means migration `0025` is not applied.
