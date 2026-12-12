@@ -19,17 +19,43 @@ export interface FTS5Filters {
   is_paid?: boolean;
 }
 
-/** Convert user query to FTS5 OR-joined prefix query.
- *  Each term gets a prefix wildcard and all terms are OR-joined
- *  so partial matches on any term return results.
- *  Example: "ui ux" → "ui* OR ux*"
- *  Example: "deploy tool" → "deploy* OR tool*" */
-function toFts5Query(query: string): string {
-  return query
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((term) => `${term}*`)
-    .join(' OR ');
+/** Most terms one query contributes; longer queries are cut, not refused. */
+const MAX_TERMS = 16;
+
+/**
+ * Converts a user query to an FTS5 MATCH string of OR-joined terms, or `""` when
+ * nothing searchable is left (an empty MATCH is itself an FTS5 syntax error).
+ *
+ * - Letters, combining marks and digits in any script are kept, after NFC, so Vietnamese,
+ *   Japanese or Korean queries reach FTS instead of being stripped to nothing.
+ * - Punctuation inside a word is a separator, not something to delete: the
+ *   `unicode61` tokenizer indexes `end-to-end` as `end to end` and `node.js` as
+ *   `node js`, so such a word becomes the phrase `"end to end"` instead of the
+ *   never-matching `endtoend*`; the phrase keeps a prefix on its last word.
+ * - Terms are lowercased, which also defuses the uppercase-only FTS5 operators
+ *   `AND`, `OR`, `NOT` and `NEAR`; they become ordinary words.
+ * - Single-character ASCII terms (`a*` matches nearly everything) and duplicates
+ *   are dropped.
+ *
+ * Examples: `"ui ux"` → `ui* OR ux*`; `"playwright end-to-end testing"` →
+ * `playwright* OR "end to end"* OR testing*`.
+ */
+export function toFts5Query(query: string): string {
+  const terms = new Set<string>();
+  // NFC keeps a decomposed `kiểm` one word; only ASCII is lowercased (enough to defuse
+  // the operators, and `İ`.toLowerCase() would split into `i` + a combining dot).
+  const normalized = query.normalize('NFC').replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+  for (const word of normalized.split(/\s+/)) {
+    const parts = word.split(/[^\p{L}\p{M}\p{N}_]+/u).filter(Boolean);
+    if (parts.length === 0) continue;
+    if (parts.length > 1) {
+      terms.add(`"${parts.join(' ')}"*`);
+    } else if (!/^[a-z0-9_]$/.test(parts[0])) {
+      terms.add(`${parts[0]}*`);
+    }
+    if (terms.size >= MAX_TERMS) break;
+  }
+  return [...terms].join(' OR ');
 }
 
 /**
@@ -48,16 +74,14 @@ export async function fts5Search(
   limit = 20,
   filters?: FTS5Filters
 ): Promise<FTS5Result[]> {
-  // Sanitize: strip FTS5 special characters to prevent injection
-  const sanitized = query.replace(/[^\w\s]/g, '').trim();
-
-  if (!sanitized) {
+  // Only letters, digits, spaces and the quotes toFts5Query adds reach MATCH, so no
+  // FTS5 syntax from the user's words can get through.
+  const matchQuery = toFts5Query(query);
+  if (!matchQuery) {
     return [];
   }
 
   try {
-    // OR-joined prefix query — vector search handles semantic expansion
-    const matchQuery = toFts5Query(sanitized);
 
     // Build dynamic SQL with optional pre-filters
     let sql = `

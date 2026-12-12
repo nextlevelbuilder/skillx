@@ -14,6 +14,7 @@
  * shared vectors are in `@skillx/contracts` (`kit-proposal-policy-vectors-v1.json`).
  */
 import { secretKeyKind } from "@skillx/contracts";
+import { byteOrderMark } from "~/lib/releases/release-scan-wide-text";
 
 export { hasLocalPath } from "./proposal-path-detector";
 
@@ -129,10 +130,18 @@ export function hasMultilinePassword(before: string | null, after: string): bool
   return passwordBlocks(after).some((block) => !kept.has(block));
 }
 
-/** True for bytes that open with a UTF-8, UTF-16 or UTF-32 byte order mark. */
+/**
+ * True for bytes a proposal must not carry as text: any byte order mark the release
+ * scan recognises (`byteOrderMark`, shared so both scanners agree), and, as a stricter
+ * proposal-only rule, any file opening with two NULs, which may be unmarked wide text.
+ */
 export function hasByteOrderMark(bytes: Uint8Array): boolean {
-  const [a, b, c] = bytes;
-  return (a === 0xef && b === 0xbb && c === 0xbf) || (a === 0xff && b === 0xfe) || (a === 0xfe && b === 0xff) || (a === 0 && b === 0);
+  return byteOrderMark(bytes) !== null || opensWithNulPair(bytes);
+}
+
+/** Proposal-only rule: two leading NULs (UTF-32 BE without a BOM, or binary). */
+export function opensWithNulPair(bytes: Uint8Array): boolean {
+  return bytes.length >= 2 && bytes[0] === 0 && bytes[1] === 0;
 }
 
 /**

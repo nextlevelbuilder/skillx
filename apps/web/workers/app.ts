@@ -1,5 +1,6 @@
 import { createRequestHandler } from "react-router";
 import { handleSkillMarkdown, matchSkillMarkdownPath } from "../app/lib/markdown/skill-markdown-handler";
+import { toJsonApiNotFound } from "../app/lib/http/api-not-found";
 
 // Extend Env type with auth secrets
 declare global {
@@ -55,8 +56,9 @@ export default {
       const markdownSlug = matchSkillMarkdownPath(new URL(request.url).pathname);
       if (markdownSlug !== null) return handleSkillMarkdown(request, env, markdownSlug);
     }
-    return requestHandler(request, {
+    const response = await requestHandler(request, {
       cloudflare: { env, ctx },
     });
+    return toJsonApiNotFound(request, response);
   },
 } satisfies ExportedHandler<Env>;

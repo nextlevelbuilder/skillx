@@ -16,7 +16,7 @@
 
 import { apiRequest, ApiError } from './api-client.js';
 import { CliError } from './output.js';
-import { searchSkills } from './search-api.js';
+import { searchSkills, type SearchResult } from './search-api.js';
 import {
   buildSkillEndpoint,
   registerResult,
@@ -163,8 +163,19 @@ async function searchTop(query: string, notes: string[], progress: Progress): Pr
   const top = results[0];
   if (!top) return { kind: 'none', displayId: query, notes };
 
-  const topId = `${top.author}/${top.name}`;
-  notes.push(`Top result for "${query}": ${topId}`);
-  const resolved = await resolveSkill(topId, { progress });
-  return { ...resolved, notes: [...notes, ...resolved.notes] };
+  notes.push(`Top result for "${query}": ${top.author}/${top.name}`);
+  return resolveSearchHit(top, notes, progress);
+}
+
+/**
+ * Resolves the listing a search hit points at by its own slug. `author/name` is only a
+ * display label: rebuilding the slug from it drops a disambiguating suffix
+ * (`someone-other-a1b2c3d4`) and can show a different listing.
+ */
+export async function resolveSearchHit(
+  hit: Pick<SearchResult, 'slug' | 'author' | 'name'>,
+  notes: string[] = [],
+  progress: Progress = () => {},
+): Promise<ResolvedSkill> {
+  return bySlug(hit.slug, `${hit.author}/${hit.name}`, notes, progress, {});
 }

@@ -5,6 +5,7 @@
  * path, never the matched text, so a leaked secret is not echoed back.
  */
 import { scanContent } from "~/lib/security/content-scanner";
+import { decodeWide, wideBom } from "./release-scan-wide-text";
 
 export interface ReleaseScanResult {
   state: "published" | "quarantined";
@@ -136,28 +137,6 @@ function isPortableExecutable(bytes: Uint8Array): boolean {
 const hasBinaryMagic = (bytes: Uint8Array) =>
   isPortableExecutable(bytes) || BINARY_MAGIC.some((magic) => magic.every((b, i) => bytes[i] === b));
 
-function utf16Bom(bytes: Uint8Array): "le" | "be" | null {
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return "le";
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return "be";
-  return null;
-}
-
-/** Strictly decodes BOM-marked UTF-16 to a string without its BOM, or null when malformed. */
-function decodeUtf16(bytes: Uint8Array, order: "le" | "be"): string | null {
-  if (bytes.length % 2 !== 0) return null;
-  const body = bytes.slice(2);
-  if (order === "be") {
-    for (let i = 0; i < body.length; i += 2) [body[i], body[i + 1]] = [body[i + 1], body[i]];
-  }
-  try {
-    const text = new TextDecoder("utf-16le", { fatal: true }).decode(body);
-    // workerd does not throw on a lone surrogate even with `fatal`.
-    return (text as string & { isWellFormed(): boolean }).isWellFormed() ? text : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Streaming UTF-8 validity check; never holds the decoded file. */
 function isValidUtf8(bytes: Uint8Array): boolean {
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -187,7 +166,7 @@ function mustBeText(path: string, bytes: Uint8Array): boolean {
 }
 
 interface TextRead {
-  /** Decoded text, kept only when an instruction scan or a UTF-16 secret scan needs it. */
+  /** Decoded text, kept only when an instruction scan or a UTF-16/UTF-32 secret scan needs it. */
   text: string | null;
   /** Latin-1 reading of a non-UTF-8 licence file, soft hyphens removed (invisible there): a latin-1 reader sees NBSP and joined words the lossy UTF-8 text hides. */
   latin1?: string;
@@ -196,11 +175,11 @@ interface TextRead {
 }
 
 function readText(path: string, bytes: Uint8Array): TextRead {
-  const order = utf16Bom(bytes);
-  if (order !== null) {
+  const bom = wideBom(bytes);
+  if (bom !== null) {
     // Too large to decode whole, and its secrets cannot be matched over raw bytes: the caller quarantines it.
     if (bytes.length > MAX_SCANNED_TEXT_BYTES) return { text: null, invalid: false };
-    const text = decodeUtf16(bytes, order);
+    const text = decodeWide(bytes, bom);
     return { text, invalid: text === null };
   }
   if (bytes.includes(0)) return { text: null, invalid: true };
@@ -234,7 +213,8 @@ function instructionFindings(path: string, text: string, skipSyntax: boolean): s
  * Every file is searched for secrets over its raw bytes, window by window.
  * Instruction documents and scripts must be NUL-free UTF-8 (anything else
  * would hide content from the scan while agents still read it lossily). Any
- * BOM-marked UTF-16 file is decoded and scanned as text regardless of extension,
+ * BOM-marked UTF-16 or UTF-32 file is decoded and scanned as text regardless of extension
+ * (malformed wide text, or wide text holding U+0000, is quarantined as `non-utf8-text`),
  * `.bat`/`.cmd`/`.csv` may use a legacy codepage, and recognizable binaries
  * under `scripts/` are not text. Instruction documents also go through the
  * SKILL.md scanner (prompt injection, invisible characters, terminal escapes,
@@ -250,22 +230,22 @@ export function scanRelease(files: ReadonlyArray<{ path: string; bytes: Uint8Arr
   const findings: string[] = [];
   for (const { path, bytes } of files) {
     let secrets: Set<string> | null = null;
-    const utf16Order = utf16Bom(bytes);
-    if (mustBeText(path, bytes) || utf16Order !== null) {
+    const wideOrder = wideBom(bytes);
+    if (mustBeText(path, bytes) || wideOrder !== null) {
       const { text, latin1, invalid } = readText(path, bytes);
       if (invalid) {
         findings.push(`danger:non-utf8-text:${path}`);
-      } else if (bytes.length > MAX_SCANNED_TEXT_BYTES && (isInstructionDocument(path, bytes) || utf16Order !== null)) {
+      } else if (bytes.length > MAX_SCANNED_TEXT_BYTES && (isInstructionDocument(path, bytes) || wideOrder !== null)) {
         findings.push(`danger:text-too-large:${path}`);
       } else if (text !== null && isInstructionDocument(path, bytes)) {
         const skipSyntax = isLicenseFile(path, bytes);
         const readings = latin1 === undefined ? [text] : [text, latin1];
         findings.push(...new Set(readings.flatMap((reading) => instructionFindings(path, reading, skipSyntax))));
       }
-      // UTF-16 interleaves NULs, so its secrets only match in the decoded text. The raw
-      // bytes are scanned too: ASCII behind a UTF-16 BOM decodes to valid CJK and would
-      // otherwise hide a plain-byte secret.
-      if (utf16Order !== null && text !== null) secrets = new Set([...secretsInText(text), ...secretsInBytes(bytes)]);
+      // UTF-16 and UTF-32 interleave NULs, so their secrets only match in the decoded text.
+      // The raw bytes are scanned too: ASCII behind a UTF-16 BOM decodes to valid CJK and
+      // would otherwise hide a plain-byte secret.
+      if (wideOrder !== null && text !== null) secrets = new Set([...secretsInText(text), ...secretsInBytes(bytes)]);
     }
     for (const name of secrets ?? secretsInBytes(bytes)) findings.push(`danger:secret-${name}:${path}`);
   }
