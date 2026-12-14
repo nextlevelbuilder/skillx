@@ -160,6 +160,7 @@ Search skills via hybrid keyword + semantic engine. Supports query params.
 | `category` | string | No | — | Filter by category |
 | `is_paid` | string | No | — | `"true"` or `"false"` |
 | `limit` | number | No | 20 | Max results (capped at 100) |
+| `include_releases` | string | No | — | Set to `1` to also search public release package names (GET only) |
 | `compatible` | string | No | — | Runtime id (`agentkit`, `claude-code`), optionally `runtime@version`; the version is not evaluated here. Returns only listings that declare support (`declared`/`verified`) |
 
 **Response** `200`:
@@ -187,6 +188,23 @@ Search skills via hybrid keyword + semantic engine. Supports query params.
 ```
 
 Returns empty `{ "results": [], "count": 0 }` if no `q` param.
+
+With the releases API enabled, `GET /api/search?q=plan&include_releases=1`
+adds `"releasePackages": ["@bestagentkits/plan"]` for a matching package, or `[]`
+when none match. The field is omitted by default, when the API is disabled, or if the release
+lookup fails. Blank queries and queries over 256 characters skip that lookup
+and return an empty package list when `q` is nonempty.
+The query matches case-insensitive substrings of canonical names. In multiword queries, spaces can match hyphens, dots or underscores within a publisher or slug.
+Exact names and slugs come first, then alphabetical order, capped separately
+by `limit`. Listing filters apply only to `results`, and `count` counts those listings.
+
+Each public, undeleted skill from an active publisher appears once if it has
+a published signed release on any channel (including beta) whose tree is
+not quarantined. MCP `skills/list` still uses stable only. Before installation,
+resolve the desired channel and published version via
+`GET /api/v1/packages/@{publisher}/{slug}/releases`, verify the signed manifest
+and release status, and check the artifact and tree digests. A search match
+alone establishes neither compatibility nor trust.
 
 #### `POST /api/search`
 

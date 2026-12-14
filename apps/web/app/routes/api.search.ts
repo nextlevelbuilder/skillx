@@ -3,7 +3,7 @@
  *
  * POST /api/search with { query, category?, is_paid?, limit?, compatible? }
  * GET  /api/search?q=...&compatible=... for the web UI.
- * Returns { results, count, compatibilityFilter?, note? }
+ * Returns { results, count, compatibilityFilter?, note?, releasePackages? }
  *
  * Search execution (including the FTS5 fallback and the `compatible` filter)
  * lives in `search-executor.ts`, which projects every row through the public DTO
@@ -13,6 +13,8 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
 import { authenticateRequest } from '~/lib/auth/authenticate-request';
 import { requestSearchParams } from '~/lib/http/request-params';
+import { releasesApiEnabled } from '~/lib/releases/release-limits';
+import { searchReleasePackages } from '~/lib/search/release-package-search';
 import { executeSearch } from '~/lib/search/search-executor';
 import type { SearchOutcome } from '~/lib/search/search-executor';
 import { parseCompatibilityFilter } from '~/lib/search/compatibility-filter';
@@ -42,10 +44,11 @@ function clampLimit(value: number | undefined): number {
  * that hides undecidable listings without saying so would make an agent believe
  * the catalog is smaller than it is.
  */
-function searchResponse(outcome: SearchOutcome): Response {
+function searchResponse(outcome: SearchOutcome, releasePackages?: string[]): Response {
   return Response.json({
     results: outcome.results,
     count: outcome.results.length,
+    ...(releasePackages ? { releasePackages } : {}),
     ...(outcome.compatibilityFilter ? { compatibilityFilter: outcome.compatibilityFilter } : {}),
     ...(outcome.note ? { note: outcome.note } : {}),
   });
@@ -121,17 +124,26 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
       category: params.get('category') || undefined,
       is_paid: isPaidParam ? isPaidParam === 'true' : undefined,
     };
-    const requestedLimit = Number.parseInt(params.get('limit') ?? '', 10);
+    const limit = clampLimit(Number.parseInt(params.get('limit') ?? '', 10));
 
     const outcome = await executeSearch(env, {
       query,
       filters,
       userId,
-      limit: clampLimit(Number.isNaN(requestedLimit) ? undefined : requestedLimit),
+      limit,
       ...(compatible.filter ? { compatible: compatible.filter } : {}),
     });
 
-    return searchResponse(outcome);
+    let releasePackages: string[] | undefined;
+    if (params.get('include_releases') === '1' && releasesApiEnabled(env)) {
+      try {
+        releasePackages = await searchReleasePackages(env.DB, query, limit);
+      } catch {
+        // Omission distinguishes unavailable discovery from a successful empty lookup.
+        console.warn('Release package lookup failed, returning listing results only');
+      }
+    }
+    return searchResponse(outcome, releasePackages);
   } catch (error) {
     return searchFailed('Search loader error', error);
   }
