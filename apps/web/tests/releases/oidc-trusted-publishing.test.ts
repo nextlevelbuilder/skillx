@@ -76,8 +76,14 @@ describe("trusted publisher configuration", () => {
     expect((await configure(TRUST)).body.created).toBe(false);
     expect((await configure({}, undefined, "GET")).body.trustedPublishers).toHaveLength(1);
     const id = added.body.trustedPublisher.id as string;
-    expect((await configure({ reason: "rotated" }, undefined, "POST", id)).body.trustedPublisher.state).toBe("revoked");
-    expect((await configure({}, undefined, "POST", id)).status).toBe(409);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(NOW);
+      expect((await configure({ reason: "rotated" }, undefined, "POST", id)).body.trustedPublisher.state).toBe("revoked");
+      expect((await configure({}, undefined, "POST", id)).status).toBe(409);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(audit().filter((r) => r.subject_kind === "trusted_publisher").map((r) => [r.from_state, r.to_state])).toEqual([
       ["none", "active"],
       ["active", "revoked"],

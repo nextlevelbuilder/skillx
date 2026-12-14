@@ -117,16 +117,17 @@ export async function addTrustedPublisher(db: D1Database, pubId: string, body: R
 export async function revokeTrustedPublisher(db: D1Database, pubId: string, id: string, reason: string | null, now: Date): Promise<TrustedPublisher> {
   const at = now.getTime();
   const auditId = `rsa_${crypto.randomUUID()}`;
-  await db.batch([
-    db.prepare("UPDATE trusted_publishers SET state = 'revoked', revoked_at = ? WHERE id = ? AND publisher_id = ? AND state = 'active'").bind(at, id, pubId),
+  // The batch is atomic. Both statements see the same active row, even when
+  // two revocations share a timestamp. Only the winning request records an audit.
+  const [, update] = await db.batch([
     db
-      .prepare(`INSERT INTO release_state_audit (${AUDIT_COLUMNS}) SELECT ?, 'trusted_publisher', ?, 'admin', 'admin', 'active', 'revoked', 'applied', ?, ? WHERE EXISTS (SELECT 1 FROM trusted_publishers WHERE id = ? AND revoked_at = ?)`)
-      .bind(auditId, id, reason, at, id, at),
+      .prepare(`INSERT INTO release_state_audit (${AUDIT_COLUMNS}) SELECT ?, 'trusted_publisher', ?, 'admin', 'admin', 'active', 'revoked', 'applied', ?, ? WHERE EXISTS (SELECT 1 FROM trusted_publishers WHERE id = ? AND publisher_id = ? AND state = 'active')`)
+      .bind(auditId, id, reason, at, id, pubId),
+    db.prepare("UPDATE trusted_publishers SET state = 'revoked', revoked_at = ? WHERE id = ? AND publisher_id = ? AND state = 'active'").bind(at, id, pubId),
   ]);
   const stored = await db.prepare(`${SELECT} WHERE id = ? AND publisher_id = ?`).bind(id, pubId).first<Row>();
   if (stored === null) throw releaseError(404, "trusted_publisher.not_found", "unknown trusted publisher");
-  // This request revoked it exactly when the stored revocation time is ours.
-  if (stored.revoked_at !== at) throw releaseError(409, "trusted_publisher.already_revoked", "the trusted publisher is already revoked");
+  if (update.meta.changes !== 1) throw releaseError(409, "trusted_publisher.already_revoked", "the trusted publisher is already revoked");
   return toApi(stored);
 }
 
