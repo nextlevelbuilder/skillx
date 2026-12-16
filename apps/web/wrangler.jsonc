@@ -83,7 +83,7 @@
     // /api/v1/agentkit/kit-releases/:kit/:digest/bindings. On only for "1" or "true" AND a non-empty
     // SKILLX_LEASE_AUDIENCES (comma-separated gateway resources a lease `aud` must equal, e.g.
     // "https://mcp.agentkit.best/mcp"). Needs migration 0027. Rollback = set "0" and redeploy.
-    "SKILLX_AGENTKIT_LEASES": "0",
-    "SKILLX_LEASE_AUDIENCES": ""
+    "SKILLX_AGENTKIT_LEASES": "1",
+    "SKILLX_LEASE_AUDIENCES": "https://mcp.agentkit.best/mcp"
   }
 }
