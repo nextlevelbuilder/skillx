@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.0](https://github.com/nextlevelbuilder/skillx/compare/skillx-sh-v0.9.0...skillx-sh-v0.10.0) (2026-12-16)
+
+
+### Features
+
+* **mcp:** MCP 2026-07-28 Skills surface, ChatGPT plugin package, seed slug fix ([#211](https://github.com/nextlevelbuilder/skillx/issues/211)) ([b5e45d9](https://github.com/nextlevelbuilder/skillx/commit/b5e45d98e60791f04c3cfaab85a9bcf99ffa07f7))
+
+
+### Bug Fixes
+
+* soft 404, search --use slug, UTF-32 secret scan, FTS5 query sanitizer ([#204](https://github.com/nextlevelbuilder/skillx/issues/204)) ([0753fca](https://github.com/nextlevelbuilder/skillx/commit/0753fca00f1baee0bc58dbafa0d5fd12fc5f12d2))
+
 ## [0.9.0](https://github.com/nextlevelbuilder/skillx/compare/skillx-sh-v0.8.0...skillx-sh-v0.9.0) (2026-11-08)
 
 
