@@ -24,7 +24,7 @@ Use the first route that works on this surface:
 2. **CLI** (Claude Code or any shell with Node.js 22+ and network access): the
    `skillx` binary from the npm package `skillx-sh`.
    - If `skillx --version` works, use `skillx`.
-   - Otherwise run the pinned package: `npx --yes skillx-sh@0.9.0 <command>`.
+   - Otherwise run the pinned package: `npx --yes skillx-sh@0.10.0 <command>`.
      Tell the user once that this downloads the SkillX CLI from npm.
    - **Never run `npx skillx`.** The npm name `skillx` belongs to an unrelated
      third party; only `skillx-sh` is the SkillX CLI.
