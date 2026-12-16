@@ -21,7 +21,7 @@
 
 import { execFileSync } from 'child_process';
 import { mkdir, unlink, writeFile } from 'fs/promises';
-import { register } from 'module';
+import { createRequire, register } from 'module';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { pageQuery, planPage, updateStatements } from './lib/compatibility-backfill.mjs';
@@ -30,6 +30,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = join(__dirname, '..', 'apps', 'web');
 const DECLARED_TS = join(__dirname, '..', 'packages', 'contracts', 'src', 'compatibility', 'declared.ts');
 const DB_NAME = 'skillx-db';
+// Run wrangler's own entry with this Node: `npx` is a .cmd shim on Windows, which execFileSync cannot spawn.
+const WRANGLER_JS = createRequire(join(WEB_DIR, 'package.json')).resolve('wrangler/bin/wrangler.js');
+const wrangler = (wranglerArgs, options) => execFileSync(process.execPath, [WRANGLER_JS, ...wranglerArgs], options);
 
 const args = process.argv.slice(2);
 const has = (flag) => args.includes(flag);
@@ -46,9 +49,8 @@ async function loadComputeColumn() {
 }
 
 function d1Query(remote, query) {
-  const out = execFileSync(
-    'npx',
-    ['wrangler', 'd1', 'execute', DB_NAME, remote ? '--remote' : '--local', '--json', '--command', query],
+  const out = wrangler(
+    ['d1', 'execute', DB_NAME, remote ? '--remote' : '--local', '--json', '--command', query],
     { cwd: WEB_DIR, encoding: 'utf-8', maxBuffer: 256 * 1024 * 1024 },
   );
   try {
@@ -107,7 +109,7 @@ async function main() {
     const tmp = join(WEB_DIR, '.compatibility-backfill-tmp.sql');
     await writeFile(tmp, `${statements.join('\n')}\n`);
     try {
-      execFileSync('npx', ['wrangler', 'd1', 'execute', DB_NAME, '--local', '--file', tmp], { cwd: WEB_DIR, stdio: 'inherit' });
+      wrangler(['d1', 'execute', DB_NAME, '--local', '--file', tmp], { cwd: WEB_DIR, stdio: 'inherit' });
       console.log('Applied to local D1.');
     } finally {
       await unlink(tmp).catch(() => {});
