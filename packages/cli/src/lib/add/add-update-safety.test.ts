@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -169,7 +169,7 @@ describe('project scope', () => {
     symlinkSync(outside, join(project, '.claude'), 'junction');
     expect(thrown(() => ctx(project)).code).toBe('conflict');
     // The project reached through a link is the same project, with the same state.
-    rmSync(join(project, '.claude'));
+    unlinkSync(join(project, '.claude'));
     symlinkSync(project, join(root, 'alias'), 'junction');
     expect(ctx(join(root, 'alias')).home).toBe(ctx(project).home);
     expect(ctx(join(root, 'alias')).skillsDir).toBe(join(project, '.claude', 'skills'));
