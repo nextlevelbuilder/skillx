@@ -4,6 +4,8 @@
  * Pure function, no async, no dependencies — fast and testable.
  */
 
+import { hasScriptUrl } from "./script-url";
+
 export type RiskLabel = "safe" | "caution" | "danger" | "unknown";
 
 export interface ScanResult {
@@ -35,7 +37,6 @@ function injectionCandidates(content: string): string[] {
   const separated = content.replace(EXTRA_SEPARATORS, " ");
   return [separated.replace(DEFAULT_IGNORABLE, ""), separated.replace(DEFAULT_IGNORABLE, " ")];
 }
-const JS_PROTOCOL = /javascript\s*:/i;
 const DATA_HTML = /data\s*:\s*text\/html/i;
 const SHELL_INJECTION = /(?:\$\([^)]+\)|eval\s*\(|exec\s*\()/;
 
@@ -53,9 +54,9 @@ const CAUTION_PATTERNS: Array<{ regex: RegExp; label: string }> = [
   { regex: /fs\.readFile/i, label: "fs-read" },
   { regex: /child_process/i, label: "child-process" },
   // XML-style tags commonly used in prompt injection (moved from DANGER)
-  { regex: /^\s*<system/im, label: "xml-system-tag" },
-  { regex: /^\s*<assistant/im, label: "xml-assistant-tag" },
-  { regex: /^\s*<human/im, label: "xml-human-tag" },
+  { regex: /^[ \t]*<system/im, label: "xml-system-tag" },
+  { regex: /^[ \t]*<assistant/im, label: "xml-assistant-tag" },
+  { regex: /^[ \t]*<human/im, label: "xml-human-tag" },
 ];
 
 export function scanContent(content: string): ScanResult {
@@ -79,7 +80,7 @@ export function scanContent(content: string): ScanResult {
     }
   }
 
-  if (JS_PROTOCOL.test(content)) {
+  if (hasScriptUrl(content)) {
     findings.push("danger:js-protocol:javascript: URL detected");
   }
 

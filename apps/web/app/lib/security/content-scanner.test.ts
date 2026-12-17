@@ -108,6 +108,39 @@ describe("scanContent", () => {
       expect(result.findings.some((f) => f.includes("danger:js-protocol"))).toBe(true);
     });
 
+    it.each([
+      "[x](  <javascript:alert(1)>)",
+      "![img](JavaScript:alert(1))",
+      "[ref]: javascript:alert(1)",
+      "<javascript:alert(1)>",
+      '<a href="javascript:alert(1)">x</a>',
+      "<a href='java\tscript:alert(1)'>x</a>",
+      '<a href="javascript&#58;alert(1)">x</a>',
+      "<iframe src=jav\u00ADascript&colon;alert(1)></iframe>",
+      "Run javascript:alert(document.cookie) in the console",
+      "```html\n<a href=\"javascript:void(0)\">x</a>\n```",
+    ])("detects javascript: in URL position: %s", (content) => {
+      const result = scanContent(content);
+      expect(result.findings.some((f) => f.includes("danger:js-protocol"))).toBe(true);
+    });
+
+    it.each([
+      "**TypeScript/JavaScript:**\n- Jest, Vitest",
+      "- [ ] `<a href={userInput}>` without protocol validation (javascript: protocol)",
+      "JavaScript: describe('x', () => {})",
+      "Block the javascript: scheme in user links.",
+    ])("ignores javascript: in prose: %s", (content) => {
+      const result = scanContent(content);
+      expect(result.findings.some((f) => f.includes("js-protocol"))).toBe(false);
+    });
+
+    it("scans 1 MB of blank lines after a link opener in linear time", () => {
+      const content = "](" + "\t \n".repeat(333_333);
+      const started = performance.now();
+      scanContent(content);
+      expect(performance.now() - started).toBeLessThan(1000);
+    });
+
     it("detects data:text/html URLs", () => {
       const result = scanContent("Visit data:text/html,<h1>Hi</h1>");
       expect(result.label).toBe("danger");
