@@ -4,6 +4,8 @@
  * Pure function, no async, no dependencies — fast and testable.
  */
 
+import { hasScriptUrl } from "./script-url";
+
 export type RiskLabel = "safe" | "caution" | "danger" | "unknown";
 
 export interface ScanResult {
@@ -35,23 +37,6 @@ function injectionCandidates(content: string): string[] {
   const separated = content.replace(EXTRA_SEPARATORS, " ");
   return [separated.replace(DEFAULT_IGNORABLE, ""), separated.replace(DEFAULT_IGNORABLE, " ")];
 }
-/**
- * `javascript:` counts only where it would run: a link or image target, a reference definition, an
- * autolink, a URL-taking attribute, or a bare `javascript:name(` call. Prose such as
- * "TypeScript/JavaScript:" or "(javascript: protocol)" in a security checklist is not a URL.
- * Letters split by whitespace or ignorable characters and an entity-encoded colon still match.
- */
-const JS_SCHEME = String.raw`j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*(?::|&colon;|&#0*58;?|&#x0*3a;?)`;
-const JS_PROTOCOL_IN_URL = [
-  new RegExp(String.raw`\]\(\s*<?\s*${JS_SCHEME}`, "i"),
-  new RegExp(String.raw`^\s{0,3}\[[^\]\n]+\]:\s*<?\s*${JS_SCHEME}`, "im"),
-  new RegExp(String.raw`<\s*${JS_SCHEME}`, "i"),
-  new RegExp(
-    String.raw`\b(?:href|src|action|formaction|xlink:href|data|poster|background|lowsrc|dynsrc|srcset)\s*=\s*["'\x60]?\s*${JS_SCHEME}`,
-    "i",
-  ),
-  new RegExp(String.raw`${JS_SCHEME}[\w$.]+\s*\(`, "i"),
-];
 const DATA_HTML = /data\s*:\s*text\/html/i;
 const SHELL_INJECTION = /(?:\$\([^)]+\)|eval\s*\(|exec\s*\()/;
 
@@ -69,9 +54,9 @@ const CAUTION_PATTERNS: Array<{ regex: RegExp; label: string }> = [
   { regex: /fs\.readFile/i, label: "fs-read" },
   { regex: /child_process/i, label: "child-process" },
   // XML-style tags commonly used in prompt injection (moved from DANGER)
-  { regex: /^\s*<system/im, label: "xml-system-tag" },
-  { regex: /^\s*<assistant/im, label: "xml-assistant-tag" },
-  { regex: /^\s*<human/im, label: "xml-human-tag" },
+  { regex: /^[ \t]*<system/im, label: "xml-system-tag" },
+  { regex: /^[ \t]*<assistant/im, label: "xml-assistant-tag" },
+  { regex: /^[ \t]*<human/im, label: "xml-human-tag" },
 ];
 
 export function scanContent(content: string): ScanResult {
@@ -95,8 +80,7 @@ export function scanContent(content: string): ScanResult {
     }
   }
 
-  const urlText = content.replace(DEFAULT_IGNORABLE, "");
-  if (JS_PROTOCOL_IN_URL.some((pattern) => pattern.test(urlText))) {
+  if (hasScriptUrl(content)) {
     findings.push("danger:js-protocol:javascript: URL detected");
   }
 

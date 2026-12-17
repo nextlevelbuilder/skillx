@@ -134,6 +134,13 @@ describe("scanContent", () => {
       expect(result.findings.some((f) => f.includes("js-protocol"))).toBe(false);
     });
 
+    it("scans 1 MB of blank lines after a link opener in linear time", () => {
+      const content = "](" + "\t \n".repeat(333_333);
+      const started = performance.now();
+      scanContent(content);
+      expect(performance.now() - started).toBeLessThan(1000);
+    });
+
     it("detects data:text/html URLs", () => {
       const result = scanContent("Visit data:text/html,<h1>Hi</h1>");
       expect(result.label).toBe("danger");
