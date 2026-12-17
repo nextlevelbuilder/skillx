@@ -218,7 +218,7 @@ function instructionFindings(path: string, text: string, skipSyntax: boolean): s
  * `.bat`/`.cmd`/`.csv` may use a legacy codepage, and recognizable binaries
  * under `scripts/` are not text. Instruction documents also go through the
  * SKILL.md scanner (prompt injection, invisible characters, terminal escapes,
- * shell injection); only licence files skip the shell/URL syntax rules, which
+ * shell injection); licence files (and first-party kits, below) skip the shell/URL syntax rules, which
  * includes licence markup such as `LICENSE.md` (other `.txt` files are read by
  * agents as instructions). A latin-1 licence file is scanned under both its
  * lossy UTF-8 and its latin-1 reading; invalid UTF-8 in any markup file is

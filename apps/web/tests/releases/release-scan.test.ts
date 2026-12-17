@@ -31,6 +31,16 @@ describe("release scan", () => {
       "danger:prompt-injection:SKILL.md",
       "danger:secret-aws-access-key-id:SKILL.md",
     ]);
+    for (const [text, kind] of [
+      ["see \u200Bhere", "invisible-chars"],
+      ["\x1B[31mred", "ansi-escape"],
+    ] as const) {
+      const findings = scanRelease([{ path: "SKILL.md", bytes: enc.encode(text) }], { firstPartyKit: true }).findings;
+      expect(findings.some((f) => f.startsWith(`danger:${kind}:`))).toBe(true);
+    }
+    for (const text of ["echo $(date)", "[x](javascript:alert(1))", "data:text/html,x"]) {
+      expect(scanRelease([{ path: "a.md", bytes: enc.encode(text) }], { firstPartyKit: true }).state).toBe("published");
+    }
   });
 
   it("quarantines a valid UTF-8 SKILL.md hiding an injection behind a soft hyphen or NEL", () => {
