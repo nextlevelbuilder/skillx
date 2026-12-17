@@ -4,6 +4,7 @@
  * Pure function, no async, no dependencies — fast and testable.
  */
 
+import { markdownProse } from "./markdown-prose";
 import { hasScriptUrl } from "./script-url";
 
 export type RiskLabel = "safe" | "caution" | "danger" | "unknown";
@@ -88,7 +89,8 @@ export function scanContent(content: string): ScanResult {
     findings.push("danger:data-html:data:text/html URL detected");
   }
 
-  if (SHELL_INJECTION.test(content)) {
+  // Command examples in code blocks and code spans are documentation, not injection.
+  if (SHELL_INJECTION.test(markdownProse(content))) {
     findings.push("danger:shell-injection:shell command pattern detected");
   }
 
