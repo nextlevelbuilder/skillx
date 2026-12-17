@@ -1377,6 +1377,14 @@ The scan only decides the initial state. Any of these makes the release
   instruction document (injection rules also see through soft hyphens and
   other default-ignorable code points, Hangul fillers, U+0085 and U+FFFD).
 
+Licence files, and every instruction document of a first-party kit release
+(an `@agentkit/*` release with `provenance.provider = "kit"`, which only the
+`agentkit` publisher can publish), skip the shell and URL syntax rules
+(`shell-injection`, `js-protocol`, `data-html`): kit skills document shell
+commands and URL schemes as their subject. Secrets, prompt injection and every
+other rule still quarantine a kit release, and its security attestation still
+reports syntax findings.
+
 Findings are `danger:<rule>:<path>` and never echo the matched text.
 
 **R2 layout** (all create-only via `If-None-Match: *`, with R2 SHA-256

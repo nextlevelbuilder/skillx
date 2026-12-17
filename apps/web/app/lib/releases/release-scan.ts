@@ -225,8 +225,17 @@ function instructionFindings(path: string, text: string, skipSyntax: boolean): s
  * quarantined. Instruction documents and
  * UTF-16 text above `MAX_SCANNED_TEXT_BYTES` are quarantined instead of
  * decoded whole. Any `danger` finding quarantines the release.
+ *
+ * `firstPartyKit` (a signed `@agentkit/*` kit release from the `agentkit`
+ * publisher) skips the shell/URL syntax rules in every instruction document:
+ * kit skills document shell commands and URL schemes as their subject. Secrets,
+ * prompt injection, invisible characters, terminal escapes, encoding and size
+ * rules still quarantine it, and the security attestation still reports syntax.
  */
-export function scanRelease(files: ReadonlyArray<{ path: string; bytes: Uint8Array }>): ReleaseScanResult {
+export function scanRelease(
+  files: ReadonlyArray<{ path: string; bytes: Uint8Array }>,
+  options: { firstPartyKit?: boolean } = {},
+): ReleaseScanResult {
   const findings: string[] = [];
   for (const { path, bytes } of files) {
     let secrets: Set<string> | null = null;
@@ -238,7 +247,7 @@ export function scanRelease(files: ReadonlyArray<{ path: string; bytes: Uint8Arr
       } else if (bytes.length > MAX_SCANNED_TEXT_BYTES && (isInstructionDocument(path, bytes) || wideOrder !== null)) {
         findings.push(`danger:text-too-large:${path}`);
       } else if (text !== null && isInstructionDocument(path, bytes)) {
-        const skipSyntax = isLicenseFile(path, bytes);
+        const skipSyntax = options.firstPartyKit === true || isLicenseFile(path, bytes);
         const readings = latin1 === undefined ? [text] : [text, latin1];
         findings.push(...new Set(readings.flatMap((reading) => instructionFindings(path, reading, skipSyntax))));
       }
