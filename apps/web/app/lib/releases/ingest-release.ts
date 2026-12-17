@@ -129,7 +129,12 @@ async function ingest(request: Request, params: Params, deps: IngestDeps, prepar
   assertSubrequestBudget(blobs.length, deps.subrequestBudget);
 
   const exec = await checkExecManifest(contents, metadata.declaredScripts);
-  const scan = scanRelease(tree.files.map((f) => ({ path: f.path, bytes: contents.get(f.path)! })));
+  // Only the `agentkit` publisher may publish `@agentkit/*` kit releases (release-auth), so syntax in its kit skills is content.
+  const firstPartyKit = name.handle === "agentkit" && metadata.provenance?.provider === "kit";
+  const scan = scanRelease(
+    tree.files.map((f) => ({ path: f.path, bytes: contents.get(f.path)! })),
+    { firstPartyKit },
+  );
   const compatibilityJson = releaseCompatibilityJson(contents); // Before any R2 write; never in the signed bytes.
   const artifactHex = await sha256Hex(body);
   const now = deps.now?.() ?? new Date();
