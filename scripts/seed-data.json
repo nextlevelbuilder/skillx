@@ -86934,5 +86934,21 @@
     "avg_rating": 0,
     "rating_count": 0,
     "github_stars": 912
+  },
+  {
+    "name": "taskade-skills",
+    "slug": "taskade-skills",
+    "description": "Official agent skills for Taskade: build, check and fix Taskade Genesis apps, AI agents and automations in your Taskade workspace.",
+    "author": "taskade",
+    "source_url": "https://github.com/taskade/skills/tree/main/plugins/taskade/skills",
+    "category": "implementation",
+    "content": "# Taskade Skills\n\nOfficial agent skills for Taskade: build, check and fix Taskade Genesis apps, AI agents and automations in your Taskade workspace.\n\nTaskade is a workspace for projects, AI agents and automations. Taskade Genesis builds a running app from one prompt. Taskade EVE is the AI builder inside Taskade.\n\n## Capabilities\n- Launch a Taskade Genesis app from a goal in one sentence and get its live link\n- Build, check and fix a Taskade Genesis app\n- Build and test a custom AI agent\n- Find and fix automations, with a preview before each change\n- Copy an app kit into your workspace and make it yours\n- Publish an app with a backup first and a way back\n\n## Requirements\n- A Taskade account\n- The hosted Taskade MCP server at https://www.taskade.com/mcp, with OAuth sign-in and no API key. It works on every Taskade plan, Free included.\n\n## Install\n- Any agent: `npx skills add taskade/skills`\n- Claude Code: `claude plugin marketplace add taskade/skills`, then `claude plugin install taskade@taskade-skills`\n- Codex: `codex plugin marketplace add taskade/skills`\n\n## Links\n- Docs: https://www.taskade.com/docs/mcp/skills\n- Source: https://github.com/taskade/skills (MIT license)\n\nGitHub stars checked on 2026-12-20.",
+    "install_command": "npx skills add taskade/skills",
+    "is_paid": false,
+    "price_cents": 0,
+    "install_count": 0,
+    "avg_rating": 0,
+    "rating_count": 0,
+    "github_stars": 1
   }
 ]
