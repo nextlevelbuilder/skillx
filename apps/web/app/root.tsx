@@ -7,7 +7,9 @@ import {
   ScrollRestoration,
 } from "react-router";
 
+import { useEffect } from "react";
 import type { Route } from "./+types/root";
+import { buildClientErrorPayload } from "./lib/client-errors/client-error-report";
 import "./app.css";
 import { Navbar } from "./components/layout/navbar";
 import { Footer } from "./components/layout/footer";
@@ -63,6 +65,28 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   let message = "Oops!";
   let details = "An unexpected error occurred.";
   let stack: string | undefined;
+
+  // Production shows only "Oops!", so send client-side crashes to the Worker log.
+  useEffect(() => {
+    if (isRouteErrorResponse(error) || import.meta.env.DEV) return;
+    const payload = buildClientErrorPayload(
+      error,
+      window.location.href,
+      navigator.userAgent,
+      document.querySelector('script[type="module"]')?.getAttribute("src") ?? "",
+    );
+    if (!payload) return;
+    try {
+      fetch("/api/client-error", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {
+      // Reporting must never throw from the error boundary.
+    }
+  }, [error]);
 
   if (isRouteErrorResponse(error)) {
     message = error.status === 404 ? "404" : "Error";

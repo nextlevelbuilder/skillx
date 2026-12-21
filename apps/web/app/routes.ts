@@ -20,6 +20,7 @@ export default [
   route("api/search", "routes/api.search.ts"),
   route("api/mcp", "routes/api.mcp.ts"),
   route("api/leaderboard", "routes/api.leaderboard.ts"),
+  route("api/client-error", "routes/api.client-error.ts"),
   route("api/admin/seed", "routes/api.admin.seed.ts"),
   route("api/admin/recompute", "routes/api.admin.recompute.ts"),
   route("api/skills/register", "routes/api.skill-register.ts"),
