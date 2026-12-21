@@ -86,7 +86,12 @@ export function HomeLeaderboard({
       if (cat) params.set("category", cat);
 
       const res = await fetch(`/api/leaderboard?${params}`);
-      const data = await res.json() as { entries: LeaderboardEntry[]; hasMore: boolean };
+      if (!res.ok) return;
+      const body = await res.json() as { entries?: unknown; hasMore?: unknown };
+      // A malformed body must not reach the state updater: a throw there happens
+      // during render, outside this try, and takes down the whole page.
+      if (!Array.isArray(body.entries)) return;
+      const data = { entries: body.entries as LeaderboardEntry[], hasMore: body.hasMore === true };
 
       if (append) {
         setEntries((prev) => {
